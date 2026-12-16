@@ -1,0 +1,264 @@
+// مرسل الويدجت — نسخة التلفون (تطبيق ويب). نفس عمل برنامج الكمبيوتر:
+// بيوقّع بالمفتاح الخاص (Ed25519) وبيبعت عبر ntfy.sh، بيفتح رسائل الوارد (RSA-OAEP + AES-GCM)، وبيعدّ الأجهزة.
+// المفاتيح بتنحفظ بالتلفون بس (IndexedDB، وما بتنقرا لبرّا)، وما في ولا سرّ بهالملف.
+const TOPIC = 'lsw-94c1d567f803809d3c2bb6f5';
+const REPO = 'ShiftProduction/lebanese-shia-widget';
+const FB_TOPIC = TOPIC + '-fb', HB_TOPIC = TOPIC + '-hb', ACK_TOPIC = TOPIC + '-ack';
+const PUBLIC_B64 = 'MCowBQYDK2VwAyEAjfbdCXQ2WobYiTzSqSODEcOPwcMSfRNNYajIFX8nWoI='; // مفتاح التحقق العام (مش سرّ)
+
+const $ = (id) => document.getElementById(id);
+const AR = (n) => String(n).replace(/\d/g, (d) => '٠١٢٣٤٥٦٧٨٩'[d]);
+const esc = (s) => String(s || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const hm = (iso) => { const d = new Date(iso); return AR(String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0')); };
+const enc = new TextEncoder(), dec = new TextDecoder();
+const b64 = (buf) => { let s = ''; const a = new Uint8Array(buf); for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode(...a.subarray(i, i + 0x8000)); return btoa(s); };
+const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const ls = { get: (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
+
+// ---------- المفاتيح (IndexedDB) ----------
+const idb = () => new Promise((res, rej) => { const r = indexedDB.open('sender', 1); r.onupgradeneeded = () => r.result.createObjectStore('keys'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+async function kvGet(k) { const db = await idb(); return new Promise((res) => { const q = db.transaction('keys').objectStore('keys').get(k); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); }); }
+async function kvSet(k, v) { const db = await idb(); return new Promise((res, rej) => { const t = db.transaction('keys', 'readwrite'); v == null ? t.objectStore('keys').delete(k) : t.objectStore('keys').put(v, k); t.oncomplete = res; t.onerror = () => rej(t.error); }); }
+const pemBody = (pem) => unb64(pem.replace(/-----[^-]+-----/g, '').replace(/\s+/g, ''));
+let signKey = null, fbKey = null, verifyKey = null;
+
+async function importKeyFiles(files) {
+  const got = [];
+  for (const f of files) {
+    const text = await f.text();
+    if (!/BEGIN PRIVATE KEY/.test(text)) continue;
+    const der = pemBody(text);
+    try { const k = await crypto.subtle.importKey('pkcs8', der, { name: 'Ed25519' }, false, ['sign']); await kvSet('sign', k); signKey = k; got.push('الإرسال'); continue; } catch {}
+    try { const k = await crypto.subtle.importKey('pkcs8', der, { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['decrypt']); await kvSet('fb', k); fbKey = k; got.push('الوارد'); continue; } catch {}
+  }
+  return got;
+}
+
+// ---------- الإرسال ----------
+async function publish(msg) {
+  const payload = JSON.stringify(msg);
+  const sig = b64(await crypto.subtle.sign({ name: 'Ed25519' }, signKey, enc.encode(payload)));
+  const env = JSON.stringify({ payload, sig });
+  const result = { ntfy: false, github: false, errors: [] };
+  try { const r = await fetch(`https://ntfy.sh/${TOPIC}`, { method: 'POST', body: env }); result.ntfy = r.ok; if (!r.ok) result.errors.push('ntfy ' + r.status); }
+  catch (e) { result.errors.push('ntfy: ' + e.message); }
+  const tok = ls.get('ghTok', '');
+  if (tok) {
+    try {
+      const H = { Authorization: 'Bearer ' + tok, Accept: 'application/vnd.github+json' };
+      const url = `https://api.github.com/repos/${REPO}/contents/broadcast.json`;
+      let sha = ''; try { const g = await fetch(url, { headers: H }); if (g.ok) sha = (await g.json()).sha; } catch {}
+      const p = await fetch(url, { method: 'PUT', headers: H, body: JSON.stringify({ message: `broadcast: ${msg.type}`, content: b64(enc.encode(env)), ...(sha ? { sha } : {}) }) });
+      result.github = p.ok; if (!p.ok) result.errors.push('GitHub ' + p.status);
+    } catch (e) { result.errors.push('GitHub: ' + e.message); }
+  }
+  return result;
+}
+function newId() { const r = crypto.getRandomValues(new Uint8Array(3)); return Date.now().toString(36) + [...r].map((x) => x.toString(16).padStart(2, '0')).join(''); }
+async function send(type) {
+  const [cAr, cEn] = String(type === 'urgent' ? $('country').value : '').split('|');
+  const secs = +$('secs').value || 10, now = new Date();
+  const msg = { id: newId(), type, text: $('text').value.trim(), textEn: $('textEn').value.trim(), from: 'علي شعيب', fromEn: 'Ali Shoaib', country: cAr || '', countryEn: cEn || '',
+    secs, at: now.toISOString(), until: new Date(now.getTime() + secs * 1000).toISOString() };
+  if (type !== 'clear' && !msg.text) return { errors: ['اكتب نص الرسالة'] };
+  if (type === 'clear') { msg.text = ''; msg.textEn = ''; msg.country = msg.countryEn = ''; msg.until = now.toISOString(); }
+  return publish(msg);
+}
+
+// ---------- الترجمة: Claude (إذا في مفتاح) ثم Google ثم MyMemory ----------
+let AnthropicCls = null;
+async function claudeTr(q, sl, tl) {
+  const key = ls.get('ckey', '');
+  if (!key) return '';
+  if (!AnthropicCls) AnthropicCls = (await import('https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.21.0/+esm')).default;
+  const client = new AnthropicCls({ apiKey: key, dangerouslyAllowBrowser: true });
+  const N = { ar: 'Arabic', en: 'English', auto: 'the source language' };
+  const r = await client.beta.messages.create({
+    model: 'claude-opus-5-5', max_tokens: 2000, output_config: { effort: 'low' },
+    betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+    system: 'You translate short news alerts and user messages for a Lebanese Shia community desktop widget. Translate faithfully and naturally, in the style of a news ticker when the text is news. Keep names of people, places and religious terms accurate (e.g. Sayyed, Imam, Hezbollah, Islamic Resistance). Reply with the translation only, no quotes and no notes.',
+    messages: [{ role: 'user', content: `Translate from ${N[sl] || sl} to ${N[tl] || tl}:\n\n${q}` }]
+  });
+  if (r.stop_reason === 'refusal') return '';
+  return r.content.filter((b) => b.type === 'text').map((b) => b.text).join('').trim();
+}
+async function trans(text, sl, tl) {
+  const q = String(text || '').trim(); if (!q) return '';
+  try { const o = await claudeTr(q, sl, tl); if (o) return o; } catch (e) { console.log('claude', e.message); }
+  const E = encodeURIComponent(q);
+  const tries = [
+    [`https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sl}&tl=${tl}&dt=t&q=${E}`, (j) => (j[0] || []).map((x) => x[0]).join('')],
+    [`https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=${sl}&tl=${tl}&q=${E}`, (j) => (Array.isArray(j[0]) ? j[0][0] : j[0]) || ''],
+    [`https://api.mymemory.translated.net/get?q=${E}&langpair=${sl === 'auto' ? 'en' : sl}|${tl}`, (j) => (j.responseStatus == 200 && j.responseData && j.responseData.translatedText) || '']
+  ];
+  for (const [u, pick] of tries) {
+    try { const r = await fetch(u, { signal: AbortSignal.timeout(12000) }); const o = String(pick(await r.json()) || '').trim(); if (o) return o; } catch {}
+  }
+  return null;
+}
+
+// ---------- ntfy ----------
+async function ntfyPoll(topic, since = '12h') {
+  const r = await fetch(`https://ntfy.sh/${topic}/json?poll=1&since=${since}`);
+  return (await r.text()).split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter((m) => m && m.event === 'message');
+}
+
+// ---------- عاجل اليوم (من القناة نفسها، فبيبيّن اللي انبعت من الكمبيوتر كمان) ----------
+let histOpen = false;
+async function loadHist() {
+  try {
+    if (!verifyKey) verifyKey = await crypto.subtle.importKey('spki', unb64(PUBLIC_B64), { name: 'Ed25519' }, false, ['verify']);
+    const today = new Date().toDateString(), out = [];
+    for (const m of await ntfyPoll(TOPIC)) {
+      try {
+        const e = JSON.parse(m.message);
+        if (!(await crypto.subtle.verify({ name: 'Ed25519' }, verifyKey, unb64(e.sig), enc.encode(e.payload)))) continue;
+        const p = JSON.parse(e.payload);
+        if (p.type === 'urgent' && new Date(p.at).toDateString() === today) out.push(p);
+      } catch {}
+    }
+    out.reverse();
+    const shown = histOpen ? out : out.slice(0, 3);
+    $('hist').innerHTML = out.length ? '<div class="h-title">عاجل اليوم (' + AR(out.length) + ')</div>' + shown.map((x) => '<div class="h"><time>' + hm(x.at) + '</time>' + (x.country ? '<span class="c">' + esc(x.country) + '</span>' : '') + '<span>' + esc(x.text) + '</span></div>').join('') + (out.length > 3 ? `<button class="more" id="histMore">${histOpen ? 'أقل' : 'كل عاجل اليوم'}</button>` : '') : '';
+    const mb = $('histMore'); if (mb) mb.onclick = () => { histOpen = !histOpen; loadHist(); };
+  } catch {}
+}
+
+// ---------- الوارد ----------
+async function openFeedback(txt) {
+  const e = JSON.parse(txt);
+  const raw = await crypto.subtle.decrypt({ name: 'RSA-OAEP' }, fbKey, unb64(e.k));
+  const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
+  const data = new Uint8Array([...unb64(e.d), ...unb64(e.t)]); // WebCrypto: النص المشفّر + الختم مع بعض
+  return JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(e.iv) }, key, data)));
+}
+const isArabic = (t) => (t.match(/[؀-ۿ]/g) || []).length > t.replace(/\s/g, '').length * 0.3;
+let lastAck = 0;
+async function pollInbox() {
+  if (!fbKey) return showInbox(ls.get('inbox', []));
+  const inbox = ls.get('inbox', []), have = new Set(inbox.map((m) => m.id));
+  let added = 0;
+  try {
+    for (const m of await ntfyPoll(FB_TOPIC)) {
+      let f; try { f = await openFeedback(m.message); } catch { continue; }
+      if (!f.id || have.has(f.id)) continue;
+      f.text = String(f.text || '').slice(0, 1000);
+      if (!isArabic(f.text)) f.textAr = await trans(f.text, 'auto', 'ar');
+      inbox.unshift({ ...f, read: false }); have.add(f.id); added++;
+    }
+  } catch {}
+  if (added) ls.set('inbox', inbox.slice(0, 1000));
+  const recent = inbox.filter((m) => Date.now() - new Date(m.at) < 7 * 864e5).map((m) => m.id);
+  if (recent.length && (added || Date.now() - lastAck > 3 * 36e5)) { try { await fetch(`https://ntfy.sh/${ACK_TOPIC}`, { method: 'POST', body: recent.join(',') }); lastAck = Date.now(); } catch {} }
+  showInbox(inbox);
+}
+const KIND = { suggestion: 'اقتراح', note: 'ملاحظة', complaint: 'شكوى' };
+function showInbox(b) {
+  const unread = b.filter((m) => !m.read).length;
+  $('unread').hidden = !unread; $('unread').textContent = AR(unread);
+  $('inboxCount').textContent = !fbKey ? 'ما في مفتاح الوارد' : b.length ? AR(b.length) + ' رسالة' : 'ما في رسائل لهلق';
+  $('inbox').innerHTML = b.map((m) => '<div class="msg' + (m.read ? '' : ' new') + '" data-id="' + esc(m.id) + '"><div class="top"><span class="k ' + esc(m.kind) + '">' + (KIND[m.kind] || esc(m.kind)) + '</span><span>' + AR(new Date(m.at).toLocaleDateString('en-GB')) + ' — ' + hm(m.at) + ' · ' + (m.lang === 'en' ? 'مستخدم إنكليزي' : 'مستخدم عربي') + ' · v' + esc(m.v) + '</span></div><div class="txt" dir="auto">' + esc(m.text) + '</div>' + (m.textAr ? '<div class="ar">الترجمة: ' + esc(m.textAr) + '</div>' : '') + '</div>').join('');
+}
+function markRead(id) { const b = ls.get('inbox', []); b.forEach((m) => { if (!id || m.id === id) m.read = true; }); ls.set('inbox', b); showInbox(b); }
+
+// ---------- عدد الأجهزة ----------
+async function pollUsers() {
+  const users = ls.get('users', {}), gone = ls.get('gone', {});
+  try {
+    for (const m of await ntfyPoll(HB_TOPIC)) {
+      try {
+        const h = JSON.parse(m.message);
+        if (/^[a-f0-9]{16}$/.test(h.o || '') && h.o !== h.u) { gone[h.o] = h.u; delete users[h.o]; }
+        if (/^[a-f0-9]{16}$/.test(h.u) && !gone[h.u]) { const t = m.time * 1000; if (!users[h.u] || users[h.u].seen < t) users[h.u] = { seen: t, v: h.v, l: h.l }; }
+      } catch {}
+    }
+  } catch {}
+  ls.set('users', users); ls.set('gone', gone);
+  const list = Object.values(users), now = Date.now();
+  const online = list.filter((u) => now - u.seen < 15 * 60 * 1000).length, today = list.filter((u) => now - u.seen < 864e5).length;
+  $('stats').innerHTML = '<span class="dot"></span>' + AR(online) + ' أونلاين · ' + AR(list.length) + ' جهاز';
+  $('stats').title = 'اليوم: ' + today;
+}
+
+// ---------- الواجهة ----------
+let kind = 'urgent';
+function setTab(t) {
+  document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('on', x.dataset.t === t));
+  for (const s of ['send', 'inbox', 'set']) $('t-' + s).hidden = s !== t;
+  if (t === 'inbox') pollInbox();
+}
+function refreshSettings() {
+  $('kSign').className = 'pill ' + (signKey ? 'yes' : 'no'); $('kSign').textContent = signKey ? '✓ مفتاح الإرسال' : '✗ مفتاح الإرسال';
+  $('kFb').className = 'pill ' + (fbKey ? 'yes' : 'no'); $('kFb').textContent = fbKey ? '✓ مفتاح الوارد' : '✗ مفتاح الوارد';
+  $('ghState').textContent = ls.get('ghTok', '') ? '✓ محفوظ' : 'ما في';
+  $('ckState').textContent = ls.get('ckey', '') ? '✓ محفوظ' : 'ما في';
+}
+function showApp() {
+  const ready = !!signKey;
+  $('setup').hidden = ready; $('tabs').hidden = !ready;
+  if (ready) setTab('send'); else for (const s of ['send', 'inbox', 'set']) $('t-' + s).hidden = true;
+  refreshSettings();
+}
+async function onKeyFiles(input, msgEl) {
+  const got = await importKeyFiles([...input.files]);
+  input.value = '';
+  if (msgEl) msgEl.textContent = got.length ? '✓ انحفظ: ' + got.join(' و') : 'ما لقيت مفتاح بهالملفات — اختار private-key.pem و feedback-private.pem';
+  showApp(); pollInbox();
+}
+
+$('keyFiles').onchange = (e) => onKeyFiles(e.target, $('setupMsg'));
+$('keyFiles2').onchange = (e) => onKeyFiles(e.target, null);
+$('kDel').onclick = async () => { if (!confirm('أكيد بدك تمسح المفاتيح من هالتلفون؟')) return; await kvSet('sign', null); await kvSet('fb', null); signKey = fbKey = null; showApp(); };
+$('ghSave').onclick = () => { const v = $('ghTok').value.trim(); if (v) ls.set('ghTok', v); $('ghTok').value = ''; refreshSettings(); };
+$('ghDel').onclick = () => { ls.set('ghTok', ''); refreshSettings(); };
+$('ckSave').onclick = () => { const v = $('ckey').value.trim(); if (v) ls.set('ckey', v); $('ckey').value = ''; refreshSettings(); };
+$('ckDel').onclick = () => { ls.set('ckey', ''); refreshSettings(); };
+document.querySelectorAll('#tabs button').forEach((b) => b.onclick = () => setTab(b.dataset.t));
+document.querySelectorAll('.kinds button').forEach((b) => b.onclick = () => {
+  kind = b.dataset.k;
+  document.querySelectorAll('.kinds button').forEach((x) => x.classList.toggle('on', x === b));
+  $('sign').textContent = kind === 'urgent' ? 'العاجل بيظهر بلا توقيع' : 'بتوصل بإسم: علي شعيب';
+  $('countryRow').style.visibility = kind === 'urgent' ? 'visible' : 'hidden';
+});
+$('inbox').addEventListener('click', (e) => { const m = e.target.closest('.msg.new'); if (m) markRead(m.dataset.id); });
+$('readAll').onclick = () => markRead('');
+
+async function go(type) {
+  if (type === 'clear' && !confirm('توقف الرسالة الظاهرة هلق عند كل الناس؟')) return;
+  $('send').disabled = $('clear').disabled = true;
+  $('status').className = ''; $('status').textContent = 'عم يبعت…';
+  const r = await send(type);
+  $('send').disabled = $('clear').disabled = false;
+  const parts = [];
+  if (r.ntfy) parts.push('وصلت فوراً للويدجتات المفتوحة');
+  if (r.github) parts.push('وانحفظت للي جهازه مطفي');
+  $('status').textContent = '';
+  if (parts.length) { $('status').className = 'ok'; $('status').textContent = (type === 'clear' ? 'انوقفت الرسالة — ' : '✓ ') + parts.join('، '); if (type !== 'clear') { $('text').value = ''; $('textEn').value = ''; enEdited = false; } setTimeout(loadHist, 1500); }
+  if (r.errors && r.errors.length) { $('status').className = parts.length ? 'ok' : 'err'; $('status').textContent += (parts.length ? ' — ' : '') + 'مشكلة: ' + r.errors.join(' | '); }
+}
+let trTimer = null, enEdited = false;
+$('textEn').addEventListener('input', () => { enEdited = !!$('textEn').value.trim(); });
+$('text').addEventListener('input', () => {
+  clearTimeout(trTimer); if (enEdited) return;
+  trTimer = setTimeout(async () => {
+    const t = $('text').value.trim();
+    if (!t) { $('textEn').value = ''; return; }
+    $('trState').textContent = 'عم يترجم…';
+    const en = await trans(t, 'ar', 'en');
+    $('trState').innerHTML = en === null ? 'ما زبطت — <a href="#" id="trRetry">جرّب كمان</a>' : '';
+    const rt = $('trRetry'); if (rt) rt.onclick = (ev) => { ev.preventDefault(); enEdited = false; $('text').dispatchEvent(new Event('input')); };
+    if (en && !enEdited) $('textEn').value = en;
+  }, 700);
+});
+$('send').onclick = () => go(kind);
+$('clear').onclick = () => go('clear');
+
+(async function init() {
+  if (!crypto.subtle || !window.indexedDB) { $('setup').hidden = false; $('setup').innerHTML = '<h2>هالمتصفح ما بيدعم التشفير</h2><p>افتح الرابط من Safari (iOS 17 وطالع).</p>'; return; }
+  signKey = await kvGet('sign'); fbKey = await kvGet('fb');
+  showApp(); showInbox(ls.get('inbox', []));
+  pollUsers(); loadHist(); pollInbox();
+  setInterval(pollUsers, 60 * 1000); setInterval(pollInbox, 60 * 1000); setInterval(loadHist, 60 * 1000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { pollUsers(); loadHist(); pollInbox(); } });
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
