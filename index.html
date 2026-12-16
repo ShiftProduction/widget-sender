@@ -6,11 +6,11 @@
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-<meta name="apple-mobile-web-app-title" content="المرسل" />
+<meta name="apple-mobile-web-app-title" content="Widget Sender" />
 <meta name="theme-color" content="#0b1214" />
 <link rel="manifest" href="manifest.webmanifest" />
-<link rel="apple-touch-icon" href="apple-touch-icon.png" />
-<title>مرسل الويدجت</title>
+<link rel="apple-touch-icon" id="touchIcon" href="icons/ya-ali-indigo.png" />
+<title>Widget Sender</title>
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { background: #0b1214; }
@@ -73,11 +73,15 @@
   .setup h2 { color: #19d3c5; font-size: 18px; }
   .setup p { color: #9bb; font-size: 14px; line-height: 1.7; }
   .big { display: inline-block; padding: 14px 22px; border-radius: 12px; background: #19d3c5; color: #04201d; font-weight: 700; font-size: 16px; }
+  .icons { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+  .icons button { padding: 0; border: 2px solid transparent; border-radius: 14px; background: none; aspect-ratio: 1; overflow: hidden; }
+  .icons button.on { border-color: #19d3c5; }
+  .icons img { width: 100%; height: 100%; display: block; border-radius: 12px; }
   [hidden] { display: none !important; }
 </style>
 </head>
 <body>
-  <header><h1>مرسل الويدجت</h1><div class="stats" id="stats">…</div></header>
+  <header><h1>Widget Sender</h1><div class="stats" id="stats">…</div></header>
 
   <!-- أول مرة: استيراد المفاتيح -->
   <section id="setup" class="setup" hidden>
@@ -85,6 +89,7 @@
     <p>لازم تختار ملفات المفاتيح مرة وحدة بس:<br><b>private-key.pem</b> (للإرسال) و <b>feedback-private.pem</b> (للوارد).<br>بينحفظوا بس عهالتلفون، وما بيطلعوا لأي مكان.</p>
     <label class="file-btn big">اختار الملفات<input type="file" id="keyFiles" multiple /></label>
     <p id="setupMsg"></p>
+    <div class="card" style="text-align:right;margin-top:24px"><h2>أيقونة التطبيق</h2><p>نقّي الشكل، وبعدين «ثبّت عالشاشة الرئيسية».</p><div class="icons" data-icons></div><button class="mini" data-install style="margin-top:10px">ثبّت عالشاشة الرئيسية</button></div>
   </section>
 
   <section id="t-send" hidden>
@@ -126,6 +131,7 @@
   </section>
 
   <section id="t-set" hidden>
+    <div class="card"><h2>أيقونة التطبيق</h2><p>نفس أيقونات الويدجت. بعد ما تنقّي، كبوس «ثبّت عالشاشة الرئيسية» وامسح الأيقونة القديمة.</p><div class="icons" data-icons></div><button class="mini" data-install style="margin-top:10px">ثبّت عالشاشة الرئيسية</button></div>
     <div class="card">
       <h2>المفاتيح</h2>
       <div class="row" style="margin-bottom:10px"><span class="pill" id="kSign"></span><span class="pill" id="kFb"></span></div>

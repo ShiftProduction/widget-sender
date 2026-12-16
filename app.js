@@ -180,6 +180,43 @@ async function pollUsers() {
   $('stats').title = 'اليوم: ' + today;
 }
 
+// ---------- أيقونة التطبيق (نفس أيقونات الويدجت) ----------
+const ICONS = ['ya-ali-indigo', 'ya-ali-azure', 'zahra-gold', 'zahra-violet', 'ruqayya-crimson', 'abbas-royal-gold', 'aba-abdillah-crimson', 'hussain-script-ring', 'hussain-classic'];
+function renderIcons() {
+  const cur = ls.get('icon', 'ya-ali-indigo');
+  $('touchIcon').href = 'icons/' + cur + '.png'; // لـ «إضافة إلى الشاشة الرئيسية» من Safari كمان
+  document.querySelectorAll('[data-icons]').forEach((box) => {
+    box.innerHTML = ICONS.map((i) => `<button data-icon="${i}" class="${i === cur ? 'on' : ''}"><img src="icons/${i}.png" alt=""></button>`).join('');
+  });
+}
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-icon]'); if (b) { ls.set('icon', b.dataset.icon); renderIcons(); } });
+// ملف تعريف (Profile): بيحط أيقونة «Widget Sender» عالشاشة الرئيسية من الإعدادات
+async function installProfile() {
+  const icon = ls.get('icon', 'ya-ali-indigo');
+  const png = b64(await (await fetch('icons/' + icon + '.png')).arrayBuffer());
+  const u = () => crypto.randomUUID().toUpperCase();
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>PayloadContent</key><array><dict>
+<key>PayloadType</key><string>com.apple.webClip.managed</string><key>PayloadVersion</key><integer>1</integer>
+<key>PayloadIdentifier</key><string>lb.alishoaib.widgetsender.webclip</string><key>PayloadUUID</key><string>${u()}</string>
+<key>PayloadDisplayName</key><string>Widget Sender</string><key>Label</key><string>Widget Sender</string>
+<key>URL</key><string>${new URL('./', location.href).href}</string>
+<key>FullScreen</key><true/><key>IgnoreManifestScope</key><true/><key>IsRemovable</key><true/><key>Precomposed</key><true/>
+<key>Icon</key><data>${png}</data>
+</dict></array>
+<key>PayloadType</key><string>Configuration</string><key>PayloadVersion</key><integer>1</integer>
+<key>PayloadIdentifier</key><string>lb.alishoaib.widgetsender</string><key>PayloadUUID</key><string>${u()}</string>
+<key>PayloadDisplayName</key><string>Widget Sender</string><key>PayloadOrganization</key><string>Ali Shoaib</string>
+<key>PayloadDescription</key><string>بيحط أيقونة Widget Sender على الشاشة الرئيسية. تنفيذ: علي شعيب</string>
+</dict></plist>`;
+  const url = URL.createObjectURL(new Blob([xml], { type: 'application/x-apple-aspen-config' }));
+  const a = document.createElement('a'); a.href = url; a.download = 'Widget-Sender.mobileconfig'; document.body.appendChild(a); a.click(); a.remove();
+  alert('بعدها: الإعدادات ← «تم تنزيل ملف التعريف» (تحت اسمك) ← تثبيت.\nإذا نزل كملف: افتح تطبيق «الملفات» ← التنزيلات وكبوس عليه.');
+}
+document.addEventListener('click', (e) => { if (e.target.closest('[data-install]')) installProfile(); });
+
 // ---------- الواجهة ----------
 let kind = 'urgent';
 function setTab(t) {
@@ -256,7 +293,7 @@ $('clear').onclick = () => go('clear');
 (async function init() {
   if (!crypto.subtle || !window.indexedDB) { $('setup').hidden = false; $('setup').innerHTML = '<h2>هالمتصفح ما بيدعم التشفير</h2><p>افتح الرابط من Safari (iOS 17 وطالع).</p>'; return; }
   signKey = await kvGet('sign'); fbKey = await kvGet('fb');
-  showApp(); showInbox(ls.get('inbox', []));
+  renderIcons(); showApp(); showInbox(ls.get('inbox', []));
   pollUsers(); loadHist(); pollInbox();
   setInterval(pollUsers, 60 * 1000); setInterval(pollInbox, 60 * 1000); setInterval(loadHist, 60 * 1000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { pollUsers(); loadHist(); pollInbox(); } });
