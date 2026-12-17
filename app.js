@@ -96,9 +96,10 @@ async function send(type) {
   const secs = +$('secs').value || 10, now = new Date();
   const msg = { id: newId(), type, text: $('text').value.trim(), textEn: $('textEn').value.trim(), from: 'علي شعيب', fromEn: 'Ali Shoaib', country: cAr || '', countryEn: cEn || '',
     secs, at: now.toISOString(), until: new Date(now.getTime() + secs * 1000).toISOString() };
-  if (type !== 'urgent' && type !== 'clear' && !$('withSign').checked) { msg.noSign = true; msg.from = ''; msg.fromEn = ''; } // التعزية والتبريك بلا توقيع
-  if (type !== 'clear' && !msg.text) return { errors: ['اكتب نص الرسالة'] };
-  if (type === 'clear') { msg.text = ''; msg.textEn = ''; msg.country = msg.countryEn = ''; msg.until = now.toISOString(); }
+  const bare = type === 'clear' || type === 'purge'; // «إيقاف» و«حذف الأرشيف» بلا نص
+  if (type !== 'urgent' && !bare && !$('withSign').checked) { msg.noSign = true; msg.from = ''; msg.fromEn = ''; } // التعزية والتبريك بلا توقيع
+  if (!bare && !msg.text) return { errors: ['اكتب نص الرسالة'] };
+  if (bare) { msg.text = ''; msg.textEn = ''; msg.country = msg.countryEn = ''; msg.until = now.toISOString(); }
   return publish(msg);
 }
 
@@ -302,16 +303,17 @@ $('withSign').checked = localStorage.getItem('withSign') !== '0';
 $('withSign').onchange = () => localStorage.setItem('withSign', $('withSign').checked ? '1' : '0');
 async function go(type) {
   if (type === 'clear' && !confirm('توقف الرسالة الظاهرة هلق عند كل الناس؟')) return;
-  $('send').disabled = $('clear').disabled = true;
+  if (type === 'purge' && !confirm('تحذف أرشيف الأخبار والتعازي والتبريكات من تطبيقات كل المستخدمين؟ ما فيك ترجّعه.')) return;
+  $('send').disabled = $('clear').disabled = $('purge').disabled = true;
   $('status').className = ''; $('status').textContent = 'عم يبعت…';
   const r = await send(type);
-  $('send').disabled = $('clear').disabled = false;
+  $('send').disabled = $('clear').disabled = $('purge').disabled = false;
   const parts = [];
-  if (r.ntfy) parts.push(type === 'clear' ? 'وقفت عند الكل' : 'وصلت فوراً للويدجتات المفتوحة');
-  if (r.github) parts.push((type === 'clear' ? 'ntfy ما مشي، فبعتّها عبر GitHub: بتوقف عند الكل خلال دقيقتين' : 'ntfy ما مشي، فبعتّها عبر GitHub: بتطلع عند الكل خلال دقيقتين'));
+  if (r.ntfy) parts.push(type === 'clear' ? 'وقفت عند الكل' : type === 'purge' ? 'انحذف الأرشيف عند التطبيقات المفتوحة، والباقي أول ما يفتحوا' : 'وصلت فوراً للويدجتات المفتوحة');
+  if (r.github) parts.push((type === 'purge' ? 'ntfy ما مشي، فبعتّها عبر GitHub: الأرشيف بينحذف عند الكل خلال دقائق' : type === 'clear' ? 'ntfy ما مشي، فبعتّها عبر GitHub: بتوقف عند الكل خلال دقيقتين' : 'ntfy ما مشي، فبعتّها عبر GitHub: بتطلع عند الكل خلال دقيقتين'));
   if (r.github) r.errors = [];
   $('status').textContent = '';
-  if (parts.length) { $('status').className = 'ok'; $('status').textContent = (type === 'clear' ? 'انوقفت الرسالة — ' : '✓ ') + parts.join('، '); if (type !== 'clear') { $('text').value = ''; $('textEn').value = ''; enEdited = false; } setTimeout(loadHist, 1500); }
+  if (parts.length) { $('status').className = 'ok'; $('status').textContent = (type === 'clear' ? 'انوقفت الرسالة — ' : type === 'purge' ? 'انحذف الأرشيف — ' : '✓ ') + parts.join('، '); if (type !== 'clear' && type !== 'purge') { $('text').value = ''; $('textEn').value = ''; enEdited = false; } setTimeout(loadHist, 1500); }
   if (r.errors && r.errors.length) { $('status').className = parts.length ? 'ok' : 'err'; $('status').textContent += (parts.length ? ' — ' : '') + 'مشكلة: ' + r.errors.join(' | ') + (r.queued ? ' — حفظتها، ورح ترجع تنبعت لحالها أول ما يرجع الاتصال (خلّي الصفحة مفتوحة)' : ''); }
 }
 let trTimer = null, enEdited = false;
@@ -337,6 +339,7 @@ $('send').onclick = async () => {
   if (ok) go(kind);
 };
 $('clear').onclick = () => go('clear');
+$('purge').onclick = () => go('purge');
 
 (async function init() {
   if (!crypto.subtle || !window.indexedDB) { $('setup').hidden = false; $('setup').innerHTML = '<h2>هالمتصفح ما بيدعم التشفير</h2><p>افتح الرابط من Safari (iOS 17 وطالع).</p>'; return; }
