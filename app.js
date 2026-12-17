@@ -35,8 +35,8 @@ async function importKeyFiles(files) {
 }
 
 // ---------- الإرسال ----------
-// ntfy.sh صار يمنع الإرسال من صفحات الويب (بيرجّع blocked)، فالتلفون بيبعت عبر GitHub (broadcast.json)،
-// والويدجتات بتشوفه خلال دقيقتين. برنامج الكمبيوتر بيضل يبعت فوري عبر ntfy.
+// أول شي ntfy (فوري). إذا تعذّر (ntfy.sh صار أحياناً يمنع الإرسال من صفحات الويب) منبعت عبر GitHub (broadcast.json)،
+// والويدجتات بتشوفه خلال دقيقتين.
 // إذا ما في إنترنت: منحفظ الرسالة ومنرجع نبعتها لحالنا أول ما يرجع (لحد نص ساعة).
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function githubPut(env, type) {
@@ -57,12 +57,20 @@ async function githubPut(env, type) {
   }
   return { ok: false, err };
 }
+async function ntfySend(env) {
+  try {
+    const r = await fetch(`https://ntfy.sh/${TOPIC}`, { method: 'POST', body: env, signal: AbortSignal.timeout(10000) });
+    return r.ok ? { ok: true } : { ok: false, err: 'ntfy ' + r.status };
+  } catch (e) { return { ok: false, err: 'ntfy: ' + e.message }; }
+}
 async function publish(msg) {
   const payload = JSON.stringify(msg);
   const sig = b64(await crypto.subtle.sign({ name: 'Ed25519' }, signKey, enc.encode(payload)));
   const env = JSON.stringify({ payload, sig });
+  const n = await ntfySend(env);
+  if (n.ok) return { ntfy: true, github: false, errors: [] };
   const g = await githubPut(env, msg.type);
-  const result = { github: g.ok, errors: g.ok ? [] : [g.err], queued: false };
+  const result = { ntfy: false, github: g.ok, errors: g.ok ? [] : [n.err, g.err], queued: false };
   if (!g.ok && !g.noRetry && msg.type !== 'clear') { queuePending(env, msg); result.queued = true; }
   return result;
 }
@@ -299,7 +307,9 @@ async function go(type) {
   const r = await send(type);
   $('send').disabled = $('clear').disabled = false;
   const parts = [];
-  if (r.github) parts.push(type === 'clear' ? 'بتوقف عند الكل خلال دقيقتين' : 'انبعتت، وبتطلع عند الكل خلال دقيقتين');
+  if (r.ntfy) parts.push(type === 'clear' ? 'وقفت عند الكل' : 'وصلت فوراً للويدجتات المفتوحة');
+  if (r.github) parts.push((type === 'clear' ? 'ntfy ما مشي، فبعتّها عبر GitHub: بتوقف عند الكل خلال دقيقتين' : 'ntfy ما مشي، فبعتّها عبر GitHub: بتطلع عند الكل خلال دقيقتين'));
+  if (r.github) r.errors = [];
   $('status').textContent = '';
   if (parts.length) { $('status').className = 'ok'; $('status').textContent = (type === 'clear' ? 'انوقفت الرسالة — ' : '✓ ') + parts.join('، '); if (type !== 'clear') { $('text').value = ''; $('textEn').value = ''; enEdited = false; } setTimeout(loadHist, 1500); }
   if (r.errors && r.errors.length) { $('status').className = parts.length ? 'ok' : 'err'; $('status').textContent += (parts.length ? ' — ' : '') + 'مشكلة: ' + r.errors.join(' | ') + (r.queued ? ' — حفظتها، ورح ترجع تنبعت لحالها أول ما يرجع الاتصال (خلّي الصفحة مفتوحة)' : ''); }
