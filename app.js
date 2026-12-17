@@ -35,58 +35,53 @@ async function importKeyFiles(files) {
 }
 
 // ---------- الإرسال ----------
-// ntfy: منجرّب ٣ مرات (الشبكة عالتلفون بتقطع لحظات)، وإذا ما مشي منحفظ الرسالة ومنرجع نبعتها لحالنا
-// أول ما يرجع الإنترنت (لحد نص ساعة، بعدها بتصير قديمة).
+// ntfy.sh صار يمنع الإرسال من صفحات الويب (بيرجّع blocked)، فالتلفون بيبعت عبر GitHub (broadcast.json)،
+// والويدجتات بتشوفه خلال دقيقتين. برنامج الكمبيوتر بيضل يبعت فوري عبر ntfy.
+// إذا ما في إنترنت: منحفظ الرسالة ومنرجع نبعتها لحالنا أول ما يرجع (لحد نص ساعة).
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function ntfySend(env) {
+async function githubPut(env, type) {
+  const tok = ls.get('ghTok', '');
+  if (!tok) return { ok: false, err: 'ما في مفتاح GitHub — زيده من الإعدادات', noRetry: true };
+  const H = { Authorization: 'Bearer ' + tok, Accept: 'application/vnd.github+json' };
+  const url = `https://api.github.com/repos/${REPO}/contents/broadcast.json`;
   let err = '';
   for (const wait of [0, 1500, 4000]) {
     if (wait) await sleep(wait);
     try {
-      const r = await fetch(`https://ntfy.sh/${TOPIC}`, { method: 'POST', body: env, signal: AbortSignal.timeout(15000) });
-      if (r.ok) return { ok: true };
-      err = r.status === 429 ? 'ntfy: وصلت لحدّ الرسائل لهاليوم من هالإنترنت' : 'ntfy ' + r.status;
-      if (r.status === 429 || r.status === 403) break;
-    } catch (e) { err = navigator.onLine === false ? 'ما في إنترنت عالتلفون' : 'ما قدرت أوصل لـ ntfy (' + e.message + ')'; }
+      let sha = ''; const g = await fetch(url, { headers: H, cache: 'no-store', signal: AbortSignal.timeout(15000) }); if (g.ok) sha = (await g.json()).sha;
+      const p = await fetch(url, { method: 'PUT', headers: H, signal: AbortSignal.timeout(20000), body: JSON.stringify({ message: `broadcast: ${type}`, content: b64(enc.encode(env)), ...(sha ? { sha } : {}) }) });
+      if (p.ok) return { ok: true };
+      err = p.status === 401 || p.status === 403 ? 'مفتاح GitHub مش صالح أو ما إله صلاحية (' + p.status + ')' : 'GitHub ' + p.status;
+      if (p.status === 401 || p.status === 403) return { ok: false, err, noRetry: true };
+    } catch (e) { err = navigator.onLine === false ? 'ما في إنترنت عالتلفون' : 'ما قدرت أوصل لـ GitHub (' + e.message + ')'; }
   }
   return { ok: false, err };
 }
+async function publish(msg) {
+  const payload = JSON.stringify(msg);
+  const sig = b64(await crypto.subtle.sign({ name: 'Ed25519' }, signKey, enc.encode(payload)));
+  const env = JSON.stringify({ payload, sig });
+  const g = await githubPut(env, msg.type);
+  const result = { github: g.ok, errors: g.ok ? [] : [g.err], queued: false };
+  if (!g.ok && !g.noRetry && msg.type !== 'clear') { queuePending(env, msg); result.queued = true; }
+  return result;
+}
 function queuePending(env, msg) {
-  if (msg.type === 'clear') return;
   const q = ls.get('pending', []).filter((p) => p.id !== msg.id);
-  q.push({ id: msg.id, env, at: Date.now() }); ls.set('pending', q);
+  q.push({ id: msg.id, type: msg.type, env, at: Date.now() }); ls.set('pending', q);
 }
 let flushing = false;
 async function flushPending() {
   if (flushing) return; flushing = true;
   try {
     let q = ls.get('pending', []).filter((p) => Date.now() - p.at < 30 * 60e3);
-    for (const p of [...q]) { const n = await ntfySend(p.env); if (n.ok) { q = q.filter((x) => x.id !== p.id); if ($('status')) { $('status').className = 'ok'; $('status').textContent = '✓ الرسالة يلي ما كانت وصلت انبعتت هلق'; } } else break; }
+    for (const p of [...q]) { const n = await githubPut(p.env, p.type || 'urgent'); if (n.ok) { q = q.filter((x) => x.id !== p.id); if ($('status')) { $('status').className = 'ok'; $('status').textContent = '✓ الرسالة يلي ما كانت وصلت انبعتت هلق'; } } else break; }
     ls.set('pending', q);
   } finally { flushing = false; }
 }
 window.addEventListener('online', flushPending);
 setInterval(() => { if (ls.get('pending', []).length) flushPending(); }, 20000);
 setTimeout(flushPending, 3000);
-async function publish(msg) {
-  const payload = JSON.stringify(msg);
-  const sig = b64(await crypto.subtle.sign({ name: 'Ed25519' }, signKey, enc.encode(payload)));
-  const env = JSON.stringify({ payload, sig });
-  const result = { ntfy: false, github: false, errors: [] };
-  const n = await ntfySend(env);
-  result.ntfy = n.ok; if (!n.ok) { result.errors.push(n.err); queuePending(env, msg); }
-  const tok = ls.get('ghTok', '');
-  if (tok) {
-    try {
-      const H = { Authorization: 'Bearer ' + tok, Accept: 'application/vnd.github+json' };
-      const url = `https://api.github.com/repos/${REPO}/contents/broadcast.json`;
-      let sha = ''; try { const g = await fetch(url, { headers: H }); if (g.ok) sha = (await g.json()).sha; } catch {}
-      const p = await fetch(url, { method: 'PUT', headers: H, body: JSON.stringify({ message: `broadcast: ${msg.type}`, content: b64(enc.encode(env)), ...(sha ? { sha } : {}) }) });
-      result.github = p.ok; if (!p.ok) result.errors.push('GitHub ' + p.status);
-    } catch (e) { result.errors.push('GitHub: ' + e.message); }
-  }
-  return result;
-}
 function newId() { const r = crypto.getRandomValues(new Uint8Array(3)); return Date.now().toString(36) + [...r].map((x) => x.toString(16).padStart(2, '0')).join(''); }
 async function send(type) {
   const [cAr, cEn] = String(type === 'urgent' ? $('country').value : '').split('|');
@@ -304,11 +299,10 @@ async function go(type) {
   const r = await send(type);
   $('send').disabled = $('clear').disabled = false;
   const parts = [];
-  if (r.ntfy) parts.push('وصلت فوراً للويدجتات المفتوحة');
-  if (r.github) parts.push('وانحفظت للي جهازه مطفي');
+  if (r.github) parts.push(type === 'clear' ? 'بتوقف عند الكل خلال دقيقتين' : 'انبعتت، وبتطلع عند الكل خلال دقيقتين');
   $('status').textContent = '';
   if (parts.length) { $('status').className = 'ok'; $('status').textContent = (type === 'clear' ? 'انوقفت الرسالة — ' : '✓ ') + parts.join('، '); if (type !== 'clear') { $('text').value = ''; $('textEn').value = ''; enEdited = false; } setTimeout(loadHist, 1500); }
-  if (r.errors && r.errors.length) { $('status').className = parts.length ? 'ok' : 'err'; $('status').textContent += (parts.length ? ' — ' : '') + 'مشكلة: ' + r.errors.join(' | ') + (!r.ntfy && type !== 'clear' && r.errors[0] !== 'اكتب نص الرسالة' ? ' — حفظتها، ورح ترجع تنبعت لحالها أول ما يرجع الاتصال (خلّي الصفحة مفتوحة)' : ''); }
+  if (r.errors && r.errors.length) { $('status').className = parts.length ? 'ok' : 'err'; $('status').textContent += (parts.length ? ' — ' : '') + 'مشكلة: ' + r.errors.join(' | ') + (r.queued ? ' — حفظتها، ورح ترجع تنبعت لحالها أول ما يرجع الاتصال (خلّي الصفحة مفتوحة)' : ''); }
 }
 let trTimer = null, enEdited = false;
 $('textEn').addEventListener('input', () => { enEdited = !!$('textEn').value.trim(); });
