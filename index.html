@@ -78,6 +78,7 @@
   .icons button.on { border-color: #19d3c5; }
   .icons img { width: 100%; height: 100%; display: block; border-radius: 12px; }
   [hidden] { display: none !important; }
+  #signRow { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; } #signRow[hidden] { display: none; } #signRow input { width: auto; accent-color: #19d3c5; }
 </style>
 </head>
 <body>
@@ -117,7 +118,7 @@
         </select>
       </label>
     </div>
-    <div class="sign" id="sign">العاجل بيظهر بلا توقيع</div>
+    <div class="sign" id="sign">العاجل يظهر بلا توقيع</div><label class="sign" id="signRow" hidden><input type="checkbox" id="withSign" checked /> مع توقيع «علي شعيب»</label>
     <div class="actions">
       <button class="send" id="send">إرسال</button>
       <button class="clear" id="clear">إيقاف الحالية</button>
@@ -158,6 +159,7 @@
     <button data-t="set"><span class="ic">⚙︎</span>الإعدادات</button>
   </nav>
 
+<script src="preview.js"></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

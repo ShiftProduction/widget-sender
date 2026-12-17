@@ -35,13 +35,46 @@ async function importKeyFiles(files) {
 }
 
 // ---------- الإرسال ----------
+// ntfy: منجرّب ٣ مرات (الشبكة عالتلفون بتقطع لحظات)، وإذا ما مشي منحفظ الرسالة ومنرجع نبعتها لحالنا
+// أول ما يرجع الإنترنت (لحد نص ساعة، بعدها بتصير قديمة).
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function ntfySend(env) {
+  let err = '';
+  for (const wait of [0, 1500, 4000]) {
+    if (wait) await sleep(wait);
+    try {
+      const r = await fetch(`https://ntfy.sh/${TOPIC}`, { method: 'POST', body: env, signal: AbortSignal.timeout(15000) });
+      if (r.ok) return { ok: true };
+      err = r.status === 429 ? 'ntfy: وصلت لحدّ الرسائل لهاليوم من هالإنترنت' : 'ntfy ' + r.status;
+      if (r.status === 429 || r.status === 403) break;
+    } catch (e) { err = navigator.onLine === false ? 'ما في إنترنت عالتلفون' : 'ما قدرت أوصل لـ ntfy (' + e.message + ')'; }
+  }
+  return { ok: false, err };
+}
+function queuePending(env, msg) {
+  if (msg.type === 'clear') return;
+  const q = ls.get('pending', []).filter((p) => p.id !== msg.id);
+  q.push({ id: msg.id, env, at: Date.now() }); ls.set('pending', q);
+}
+let flushing = false;
+async function flushPending() {
+  if (flushing) return; flushing = true;
+  try {
+    let q = ls.get('pending', []).filter((p) => Date.now() - p.at < 30 * 60e3);
+    for (const p of [...q]) { const n = await ntfySend(p.env); if (n.ok) { q = q.filter((x) => x.id !== p.id); if ($('status')) { $('status').className = 'ok'; $('status').textContent = '✓ الرسالة يلي ما كانت وصلت انبعتت هلق'; } } else break; }
+    ls.set('pending', q);
+  } finally { flushing = false; }
+}
+window.addEventListener('online', flushPending);
+setInterval(() => { if (ls.get('pending', []).length) flushPending(); }, 20000);
+setTimeout(flushPending, 3000);
 async function publish(msg) {
   const payload = JSON.stringify(msg);
   const sig = b64(await crypto.subtle.sign({ name: 'Ed25519' }, signKey, enc.encode(payload)));
   const env = JSON.stringify({ payload, sig });
   const result = { ntfy: false, github: false, errors: [] };
-  try { const r = await fetch(`https://ntfy.sh/${TOPIC}`, { method: 'POST', body: env }); result.ntfy = r.ok; if (!r.ok) result.errors.push('ntfy ' + r.status); }
-  catch (e) { result.errors.push('ntfy: ' + e.message); }
+  const n = await ntfySend(env);
+  result.ntfy = n.ok; if (!n.ok) { result.errors.push(n.err); queuePending(env, msg); }
   const tok = ls.get('ghTok', '');
   if (tok) {
     try {
@@ -60,6 +93,7 @@ async function send(type) {
   const secs = +$('secs').value || 10, now = new Date();
   const msg = { id: newId(), type, text: $('text').value.trim(), textEn: $('textEn').value.trim(), from: 'علي شعيب', fromEn: 'Ali Shoaib', country: cAr || '', countryEn: cEn || '',
     secs, at: now.toISOString(), until: new Date(now.getTime() + secs * 1000).toISOString() };
+  if (type !== 'urgent' && type !== 'clear' && !$('withSign').checked) { msg.noSign = true; msg.from = ''; msg.fromEn = ''; } // التعزية والتبريك بلا توقيع
   if (type !== 'clear' && !msg.text) return { errors: ['اكتب نص الرسالة'] };
   if (type === 'clear') { msg.text = ''; msg.textEn = ''; msg.country = msg.countryEn = ''; msg.until = now.toISOString(); }
   return publish(msg);
@@ -254,12 +288,15 @@ document.querySelectorAll('#tabs button').forEach((b) => b.onclick = () => setTa
 document.querySelectorAll('.kinds button').forEach((b) => b.onclick = () => {
   kind = b.dataset.k;
   document.querySelectorAll('.kinds button').forEach((x) => x.classList.toggle('on', x === b));
-  $('sign').textContent = kind === 'urgent' ? 'العاجل بيظهر بلا توقيع' : 'بتوصل بإسم: علي شعيب';
+  $('sign').textContent = 'العاجل يظهر بلا توقيع'; $('sign').hidden = kind !== 'urgent'; $('signRow').hidden = kind === 'urgent';
   $('countryRow').style.visibility = kind === 'urgent' ? 'visible' : 'hidden';
 });
 $('inbox').addEventListener('click', (e) => { const m = e.target.closest('.msg.new'); if (m) markRead(m.dataset.id); });
 $('readAll').onclick = () => markRead('');
 
+// التوقيع على التعزية والتبريك: اختياري، والاختيار بينحفظ
+$('withSign').checked = localStorage.getItem('withSign') !== '0';
+$('withSign').onchange = () => localStorage.setItem('withSign', $('withSign').checked ? '1' : '0');
 async function go(type) {
   if (type === 'clear' && !confirm('توقف الرسالة الظاهرة هلق عند كل الناس؟')) return;
   $('send').disabled = $('clear').disabled = true;
@@ -271,7 +308,7 @@ async function go(type) {
   if (r.github) parts.push('وانحفظت للي جهازه مطفي');
   $('status').textContent = '';
   if (parts.length) { $('status').className = 'ok'; $('status').textContent = (type === 'clear' ? 'انوقفت الرسالة — ' : '✓ ') + parts.join('، '); if (type !== 'clear') { $('text').value = ''; $('textEn').value = ''; enEdited = false; } setTimeout(loadHist, 1500); }
-  if (r.errors && r.errors.length) { $('status').className = parts.length ? 'ok' : 'err'; $('status').textContent += (parts.length ? ' — ' : '') + 'مشكلة: ' + r.errors.join(' | '); }
+  if (r.errors && r.errors.length) { $('status').className = parts.length ? 'ok' : 'err'; $('status').textContent += (parts.length ? ' — ' : '') + 'مشكلة: ' + r.errors.join(' | ') + (!r.ntfy && type !== 'clear' && r.errors[0] !== 'اكتب نص الرسالة' ? ' — حفظتها، ورح ترجع تنبعت لحالها أول ما يرجع الاتصال (خلّي الصفحة مفتوحة)' : ''); }
 }
 let trTimer = null, enEdited = false;
 $('textEn').addEventListener('input', () => { enEdited = !!$('textEn').value.trim(); });
@@ -287,7 +324,14 @@ $('text').addEventListener('input', () => {
     if (en && !enEdited) $('textEn').value = en;
   }, 700);
 });
-$('send').onclick = () => go(kind);
+// قبل الإرسال: معاينة الرسالة كما ستظهر على الويدجت، ثم تأكيد
+$('send').onclick = async () => {
+  const text = $('text').value.trim();
+  if (!text) { $('status').className = 'err'; $('status').textContent = 'اكتب نص الرسالة أولاً.'; $('text').focus(); return; }
+  const [cAr, cEn] = (kind === 'urgent' ? $('country').value : '').split('|');
+  const ok = await window.LSWPreview.open({ type: kind, text, textEn: $('textEn').value.trim(), country: cAr || '', countryEn: cEn || '', secs: +$('secs').value, noSign: kind !== 'urgent' && !$('withSign').checked });
+  if (ok) go(kind);
+};
 $('clear').onclick = () => go('clear');
 
 (async function init() {
