@@ -207,15 +207,18 @@ async function pollUsers() {
       try {
         const h = JSON.parse(m.message);
         if (/^[a-f0-9]{16}$/.test(h.o || '') && h.o !== h.u) { gone[h.o] = h.u; delete users[h.o]; }
-        if (/^[a-f0-9]{16}$/.test(h.u) && !gone[h.u]) { const t = m.time * 1000; if (!users[h.u] || users[h.u].seen < t) users[h.u] = { seen: t, v: h.v, l: h.l }; }
+        if (/^[a-f0-9]{16}$/.test(h.u) && !gone[h.u]) { const t = m.time * 1000; if (!users[h.u] || users[h.u].seen < t) users[h.u] = { seen: t, v: h.v, l: h.l, p: h.p === 'android' ? 'android' : 'desktop' }; }
       } catch {}
     }
   } catch {}
   ls.set('users', users); ls.set('gone', gone);
   const list = Object.values(users), now = Date.now();
-  const online = list.filter((u) => now - u.seen < 15 * 60 * 1000).length, today = list.filter((u) => now - u.seen < 864e5).length;
-  $('stats').innerHTML = '<span class="dot"></span>' + AR(online) + ' أونلاين · ' + AR(list.length) + ' جهاز';
-  $('stats').title = 'اليوم: ' + today;
+  const isOn = (u) => now - u.seen < 15 * 60 * 1000, isAnd = (u) => u.p === 'android'; // بلا p = كمبيوتر (نسخ الكمبيوتر ما بتبعت p)
+  const online = list.filter(isOn), today = list.filter((u) => now - u.seen < 864e5).length;
+  const and = list.filter(isAnd).length, andOn = online.filter(isAnd).length;
+  $('stats').innerHTML = '<span class="dot"></span>' + AR(online.length) + ' أونلاين · ' + AR(list.length) + ' جهاز'
+    + '<small class="plat">كمبيوتر ' + AR(list.length - and) + ' · أندرويد ' + AR(and) + '</small>';
+  $('stats').title = 'أونلاين: كمبيوتر ' + (online.length - andOn) + ' · أندرويد ' + andOn + ' · اليوم: ' + today;
 }
 
 // ---------- أيقونة التطبيق (نفس أيقونات الويدجت) ----------
