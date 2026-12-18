@@ -109,7 +109,7 @@ async function claudeTr(q, sl, tl) {
   const key = ls.get('ckey', '');
   if (!key) return '';
   if (!AnthropicCls) AnthropicCls = (await import('https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.21.0/+esm')).default;
-  const client = new AnthropicCls({ apiKey: key, dangerouslyAllowBrowser: true });
+  const client = new AnthropicCls({ apiKey: key, dangerouslyAllowBrowser: true, timeout: 20000, maxRetries: 0 });
   const N = { ar: 'Arabic', en: 'English', auto: 'the source language' };
   const r = await client.beta.messages.create({
     model: 'claude-opus-5-5', max_tokens: 2000, output_config: { effort: 'low' },
@@ -146,18 +146,21 @@ let histOpen = false;
 async function loadHist() {
   try {
     if (!verifyKey) verifyKey = await crypto.subtle.importKey('spki', unb64(PUBLIC_B64), { name: 'Ed25519' }, false, ['verify']);
-    const today = new Date().toDateString(), out = [];
+    const today = new Date().toDateString(), out = [], dels = [];
     for (const m of await ntfyPoll(TOPIC)) {
       try {
         const e = JSON.parse(m.message);
         if (!(await crypto.subtle.verify({ name: 'Ed25519' }, verifyKey, unb64(e.sig), enc.encode(e.payload)))) continue;
         const p = JSON.parse(e.payload);
         if (p.type === 'urgent' && new Date(p.at).toDateString() === today) out.push(p);
+        else if (p.type === 'delete') dels.push(p); // رسالة انحذفت من عند الكل
       } catch {}
     }
     out.reverse();
+    for (const x of out) x.del = dels.some((d) => (d.delId && d.delId === x.id) || (d.delAt && d.delAt === x.at));
+    const live = out.filter((x) => !x.del).length;
     const shown = histOpen ? out : out.slice(0, 3);
-    $('hist').innerHTML = out.length ? '<div class="h-title">عاجل اليوم (' + AR(out.length) + ')</div>' + shown.map((x) => '<div class="h"><time>' + hm(x.at) + '</time>' + (x.country ? '<span class="c">' + esc(x.country) + '</span>' : '') + '<span>' + esc(x.text) + '</span></div>').join('') + (out.length > 3 ? `<button class="more" id="histMore">${histOpen ? 'أقل' : 'كل عاجل اليوم'}</button>` : '') : '';
+    $('hist').innerHTML = out.length ? '<div class="h-title">عاجل اليوم (' + AR(live) + ')</div>' + shown.map((x) => '<div class="h' + (x.del ? ' del' : '') + '"><time>' + hm(x.at) + '</time>' + (x.country ? '<span class="c">' + esc(x.country) + '</span>' : '') + '<span class="tx">' + esc(x.text) + '</span>' + (x.del ? '<span class="gone">محذوفة</span>' : '') + '</div>').join('') + (out.length > 3 ? `<button class="more" id="histMore">${histOpen ? 'أقل' : 'كل عاجل اليوم'}</button>` : '') : '';
     const mb = $('histMore'); if (mb) mb.onclick = () => { histOpen = !histOpen; loadHist(); };
   } catch {}
 }
@@ -316,27 +319,40 @@ async function go(type) {
   if (r.github) parts.push((type === 'purge' ? 'ntfy ما مشي، فبعتّها عبر GitHub: الأرشيف بينحذف عند الكل خلال دقائق' : type === 'clear' ? 'ntfy ما مشي، فبعتّها عبر GitHub: بتوقف عند الكل خلال دقيقتين' : 'ntfy ما مشي، فبعتّها عبر GitHub: بتطلع عند الكل خلال دقيقتين'));
   if (r.github) r.errors = [];
   $('status').textContent = '';
-  if (parts.length) { $('status').className = 'ok'; $('status').textContent = (type === 'clear' ? 'انوقفت الرسالة — ' : type === 'purge' ? 'انحذف الأرشيف — ' : '✓ ') + parts.join('، '); if (type !== 'clear' && type !== 'purge') { $('text').value = ''; $('textEn').value = ''; enEdited = false; } setTimeout(loadHist, 1500); }
+  if (parts.length) { $('status').className = 'ok'; $('status').textContent = (type === 'clear' ? 'انوقفت الرسالة — ' : type === 'purge' ? 'انحذف الأرشيف — ' : '✓ ') + parts.join('، '); if (type !== 'clear' && type !== 'purge') { $('text').value = ''; $('textEn').value = ''; enEdited = false; enFor = ''; } setTimeout(loadHist, 1500); }
   if (r.errors && r.errors.length) { $('status').className = parts.length ? 'ok' : 'err'; $('status').textContent += (parts.length ? ' — ' : '') + 'مشكلة: ' + r.errors.join(' | ') + (r.queued ? ' — حفظتها، ورح ترجع تنبعت لحالها أول ما يرجع الاتصال (خلّي الصفحة مفتوحة)' : ''); }
 }
 let trTimer = null, enEdited = false;
+let enFor = ''; // النص العربي يلي ترجمته بالخانة هلّق؛ إذا غير النص الحالي، الترجمة ناقصة أو قديمة
 $('textEn').addEventListener('input', () => { enEdited = !!$('textEn').value.trim(); });
 $('text').addEventListener('input', () => {
   clearTimeout(trTimer); if (enEdited) return;
-  trTimer = setTimeout(async () => {
-    const t = $('text').value.trim();
-    if (!t) { $('textEn').value = ''; return; }
-    $('trState').textContent = 'عم يترجم…';
-    const en = await trans(t, 'ar', 'en');
-    $('trState').innerHTML = en === null ? 'ما زبطت — <a href="#" id="trRetry">جرّب كمان</a>' : '';
-    const rt = $('trRetry'); if (rt) rt.onclick = (ev) => { ev.preventDefault(); enEdited = false; $('text').dispatchEvent(new Event('input')); };
-    if (en && !enEdited) $('textEn').value = en;
-  }, 700);
+  trTimer = setTimeout(translateNow, 700);
 });
+async function translateNow() {
+  clearTimeout(trTimer);
+  const t = $('text').value.trim();
+  if (!t) { $('textEn').value = ''; enFor = ''; $('trState').textContent = ''; return; }
+  $('trState').textContent = 'عم يترجم…';
+  let en = null; try { en = await trans(t, 'ar', 'en'); } catch {}
+  if ($('text').value.trim() !== t) return; // النص تغيّر وهو عم يترجم: في ترجمة جديدة جاية
+  $('trState').innerHTML = en || enEdited ? '' : 'ما زبطت — <a href="#" id="trRetry">جرّب كمان</a>';
+  const rt = $('trRetry'); if (rt) rt.onclick = (ev) => { ev.preventDefault(); enEdited = false; translateNow(); };
+  if (en && !enEdited) { $('textEn').value = en; enFor = t; }
+}
 // قبل الإرسال: معاينة الرسالة كما ستظهر على الويدجت، ثم تأكيد
 $('send').onclick = async () => {
   const text = $('text').value.trim();
   if (!text) { $('status').className = 'err'; $('status').textContent = 'اكتب نص الرسالة أولاً.'; $('text').focus(); return; }
+  // ما منبعت قبل ما توصل ترجمة النص الحالي (كان الخبر يطلع بالعربي عند مستخدم الإنكليزي)
+  if (!enEdited && (enFor !== text || !$('textEn').value.trim())) {
+    const label = $('send').textContent;
+    $('send').disabled = true; $('send').textContent = 'عم يترجم…'; if (enFor !== text) $('textEn').value = '';
+    await translateNow();
+    $('send').disabled = false; $('send').textContent = label;
+    if ($('text').value.trim() !== text) { $('status').className = 'err'; $('status').textContent = 'النص تغيّر وهو عم يترجم. كبوس إرسال مرة تانية.'; return; }
+    if (!$('textEn').value.trim() && !confirm('ما زبطت الترجمة. إذا كمّلت، مستخدمي الإنكليزي رح يشوفوا الخبر بالعربي. بدّك تكمّل؟')) return;
+  }
   const [cAr, cEn] = (kind === 'urgent' ? $('country').value : '').split('|');
   const ok = await window.LSWPreview.open({ type: kind, text, textEn: $('textEn').value.trim(), country: cAr || '', countryEn: cEn || '', secs: +$('secs').value, noSign: kind !== 'urgent' && !$('withSign').checked });
   if (ok) go(kind);
