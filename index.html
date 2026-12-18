@@ -117,7 +117,7 @@
   </section>
 
   <section id="t-send" hidden>
-    <div class="card need" id="needKey" hidden><span>لازم تحط مفتاح GitHub لتقدر تبعت.</span><button class="mini main" id="goKey">الإعدادات</button></div>
+    <div class="card need" id="needKey" hidden><span>لازم تحط مفتاح GitHub أو رابط Google لتقدر تبعت.</span><button class="mini main" id="goKey">الإعدادات</button></div>
     <div class="card compose" id="compose" data-kind="urgent">
       <div class="kinds">
         <button data-k="urgent" class="on">عاجل</button>
@@ -166,6 +166,13 @@
       <input type="password" id="ghTok" placeholder="github_pat_…" dir="ltr" autocomplete="off" aria-label="مفتاح GitHub" />
       <div class="row"><button class="mini main" id="ghSave">حفظ</button><button class="mini" id="ghCheck">افحص المفتاح</button><button class="mini" id="ghDel">مسح</button><span class="muted" id="ghState"></span></div>
       <div id="ghMsg" style="margin-top:8px;font-size:13.5px;line-height:1.6"></div>
+    </div>
+    <div class="card set">
+      <h2>التوصيل السريع (Google)</h2>
+      <p>سكريبت على حسابك بـ Google بينقل الرسالة لـ ntfy خلال ثواني، و GitHub بيضل شغّال معه. الصق رابط Web app هون. بينحفظ بس عهالتلفون.</p>
+      <input type="password" id="gsUrl" placeholder="https://script.google.com/macros/s/…/exec" dir="ltr" autocomplete="off" aria-label="رابط سكريبت Google" />
+      <div class="row"><button class="mini main" id="gsSave">حفظ</button><button class="mini" id="gsCheck">جرّب</button><button class="mini" id="gsDel">مسح</button><span class="muted" id="gsState"></span></div>
+      <div id="gsMsg" style="margin-top:8px;font-size:13.5px;line-height:1.6"></div>
     </div>
     <div class="card set"><h2>أيقونة التطبيق</h2><p>نفس أيقونات الويدجت. بعد ما تنقّي، كبوس «ثبّت عالشاشة الرئيسية» وامسح الأيقونة القديمة.</p><div class="icons" data-icons></div><button class="mini" data-install style="margin-top:10px">ثبّت عالشاشة الرئيسية</button></div>
     <div class="card set">

@@ -63,15 +63,24 @@ async function ntfySend(env) {
     return r.ok ? { ok: true } : { ok: false, err: 'ntfy ' + r.status };
   } catch (e) { return { ok: false, err: 'ntfy: ' + e.message }; }
 }
+// سكريبت Google (google-relay.gs) بينقل الرسالة لـ ntfy خلال ثواني. الرابط بينحفظ عالتلفون بس
+const GS_OK = /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/;
+async function googleSend(body) {
+  const url = ls.get('gsUrl', ''); if (!url) return { ok: false, err: '' };
+  try {
+    const r = await fetch(url, { method: 'POST', body, signal: AbortSignal.timeout(15000) }); // text/plain: بلا preflight
+    const j = await r.json(); return j.ok ? { ok: true } : { ok: false, err: 'Google: ' + (j.err || 'ما زبط') };
+  } catch (e) { return { ok: false, err: 'Google: ' + (e.name === 'SyntaxError' ? 'الرابط ما بيرد صح' : e.message) }; }
+}
 async function publish(msg) {
   const payload = JSON.stringify(msg);
   const sig = b64(await crypto.subtle.sign({ name: 'Ed25519' }, signKey, enc.encode(payload)));
   const env = JSON.stringify({ payload, sig });
-  // الاتنين سوا: ntfy (فوري، بس هلّق بيرفض صفحات الويب) و GitHub بالمفتاح
-  const [n, g] = await Promise.all([ntfySend(env), githubPut(env, msg.type)]);
-  const result = { id: msg.id, ntfy: n.ok, github: g.ok, errors: n.ok || g.ok ? [] : [g.err], queued: false };
+  // كلهم سوا: ntfy دغري (هلّق بيرفض صفحات الويب)، وسكريبت Google، و GitHub بالمفتاح. نفس الرقم (id)، فما بتطلع مرتين
+  const [n0, gs, g] = await Promise.all([ntfySend(env), googleSend(env), githubPut(env, msg.type)]), n = { ok: n0.ok || gs.ok };
+  const result = { id: msg.id, ntfy: n.ok, github: g.ok, errors: n.ok || g.ok ? [] : [gs.err, g.err].filter(Boolean), queued: false };
   if (n.ok) return result;
-  if (!g.ok && !g.noRetry && msg.type !== 'clear') { queuePending(env, msg); result.queued = true; }
+  if (!g.ok && (!g.noRetry || ls.get('gsUrl', '')) && msg.type !== 'clear') { queuePending(env, msg); result.queued = true; }
   return result;
 }
 function queuePending(env, msg) {
@@ -83,7 +92,7 @@ async function flushPending() {
   if (flushing) return; flushing = true;
   try {
     let q = ls.get('pending', []).filter((p) => Date.now() - p.at < 30 * 60e3);
-    for (const p of [...q]) { const n = await githubPut(p.env, p.type || 'urgent'); if (n.ok) { q = q.filter((x) => x.id !== p.id); if ($('status')) { $('status').className = 'ok'; $('status').textContent = '✓ الرسالة يلي ما كانت وصلت انبعتت هلق'; } } else break; }
+    for (const p of [...q]) { const [a, b] = await Promise.all([googleSend(p.env), githubPut(p.env, p.type || 'urgent')]); if (a.ok || b.ok) { q = q.filter((x) => x.id !== p.id); if ($('status')) { $('status').className = 'ok'; $('status').textContent = '✓ الرسالة يلي ما كانت وصلت انبعتت هلق'; } } else break; }
     ls.set('pending', q);
   } finally { flushing = false; }
 }
@@ -274,7 +283,8 @@ function refreshSettings() {
   $('kSign').className = 'pill ' + (signKey ? 'yes' : 'no'); $('kSign').textContent = signKey ? '✓ مفتاح الإرسال' : '✗ مفتاح الإرسال';
   $('kFb').className = 'pill ' + (fbKey ? 'yes' : 'no'); $('kFb').textContent = fbKey ? '✓ مفتاح الوارد' : '✗ مفتاح الوارد';
   $('ghState').textContent = ls.get('ghTok', '') ? '✓ محفوظ' : 'ما في';
-  $('needKey').hidden = !!ls.get('ghTok', '');
+  $('needKey').hidden = !!(ls.get('ghTok', '') || ls.get('gsUrl', ''));
+  $('gsState').textContent = ls.get('gsUrl', '') ? '✓ محفوظ' : 'ما في';
   $('ckState').textContent = ls.get('ckey', '') ? '✓ محفوظ' : 'ما في';
 }
 function showApp() {
@@ -295,6 +305,28 @@ $('keyFiles2').onchange = (e) => onKeyFiles(e.target, null);
 $('kDel').onclick = async () => { if (!confirm('أكيد بدك تمسح المفاتيح من هالتلفون؟')) return; await kvSet('sign', null); await kvSet('fb', null); signKey = fbKey = null; showApp(); };
 $('ghSave').onclick = () => { const v = $('ghTok').value.trim(); if (!v) return; ls.set('ghTok', v); $('ghTok').value = ''; refreshSettings(); checkKey(); };
 $('ghCheck').onclick = () => checkKey();
+$('gsSave').onclick = () => {
+  const v = $('gsUrl').value.trim(), st = $('gsMsg'); if (!v) return;
+  if (!GS_OK.test(v)) { st.className = 'err'; st.textContent = 'هيدا مش الرابط الصحيح. لازم يبلّش بـ script.google.com ويخلص بـ /exec'; return; }
+  ls.set('gsUrl', v); $('gsUrl').value = ''; refreshSettings(); checkGoogle();
+};
+$('gsDel').onclick = () => { ls.set('gsUrl', ''); $('gsMsg').textContent = ''; refreshSettings(); };
+$('gsCheck').onclick = () => checkGoogle();
+// تجربة على قناة عشوائية فاضية: ما بتوصل لحدا. ما منقول «شغّال» إلا إذا شفنا الرسالة عالقناة
+async function checkGoogle() {
+  const st = $('gsMsg'), say = (c, t) => { st.className = c; st.textContent = t; };
+  if (!ls.get('gsUrl', '')) return say('err', 'ما في رابط محفوظ.');
+  say('', 'عم نجرّب على قناة فاضية…');
+  const id = 'test' + newId(), topic = 'lsw-test-' + crypto.randomUUID().replace(/-/g, '').slice(0, 20), t0 = Date.now();
+  const r = await googleSend(JSON.stringify({ test: topic, message: id }));
+  if (!r.ok) return say('err', 'ما زبطت (' + r.err + '). تأكد إنو Who has access: Anyone.');
+  const secs = Math.max(1, Math.round((Date.now() - t0) / 1000));
+  for (let i = 0; i < 6; i++) {
+    try { if ((await ntfyPoll(topic)).some((m) => m.message === id)) return say('ok', '✓ شغّال، وأخد ' + (secs === 1 ? 'ثانية.' : secs === 2 ? 'ثانيتين.' : AR(secs) + (secs > 10 ? ' ثانية.' : ' ثواني.'))); } catch {}
+    await sleep(1000);
+  }
+  say('err', 'السكريبت قال إنو بعت، بس الرسالة ما بيّنت عالقناة. جرّب كمان.');
+}
 $('goKey').onclick = () => { setTab('set'); scrollTo(0, 0); };
 // فحص المفتاح بلا ما يتغيّر شي: منطلب كتابة نفس الملف بـ sha غلط. 409 = إله صلاحية كتابة، 403/404 = ما إله
 async function checkKey() {
