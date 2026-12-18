@@ -7,84 +7,105 @@
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <meta name="apple-mobile-web-app-title" content="Widget Sender" />
-<meta name="theme-color" content="#0b1214" />
+<meta name="theme-color" content="#0b0920" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="apple-touch-icon" id="touchIcon" href="icons/ya-ali-indigo.png" />
 <title>Widget Sender</title>
 <style>
+  /* نفس شكل مرسل الكمبيوتر (desktop app/sender/source/index.html) */
+  :root { --bg: #0b0920; --field: rgba(6,5,26,.5); --line: rgba(190,200,255,.16); --text: #f3f4ff; --soft: #c3c8ea; --dim: #9ba2cc; --teal: #2ff3e0; --red: #ff2d55; --kind: var(--red); --glow: 255,45,85; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { background: #0b1214; }
-  body { margin: 0; font-family: -apple-system, 'SF Arabic', 'Segoe UI', Tahoma, sans-serif; color: #eef6f5;
-    padding: calc(env(safe-area-inset-top) + 12px) 16px calc(env(safe-area-inset-bottom) + 76px); }
-  header { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; }
-  h1 { font-size: 19px; margin: 0; color: #19d3c5; }
-  .stats { font-size: 12.5px; color: #9bb; background: #101b1d; border: 1px solid #23393a; border-radius: 14px; padding: 5px 12px; white-space: nowrap; }
-  .stats .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #2fd47f; margin-inline-end: 5px; }
-  .stats .plat { display: block; font-size: 10.5px; color: #7a9a9a; text-align: center; margin-top: 1px; }
-  nav.tabs { position: fixed; inset: auto 0 0 0; display: flex; background: rgba(13,22,24,.96); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
-    border-top: 1px solid #1c2c2e; padding: 6px 8px calc(env(safe-area-inset-bottom) + 6px); z-index: 5; }
-  nav.tabs button { flex: 1; background: none; border: 0; color: #7f9a9a; font: inherit; font-size: 13px; padding: 8px 4px; display: flex; flex-direction: column; align-items: center; gap: 3px; position: relative; }
-  nav.tabs button .ic { font-size: 20px; line-height: 1; }
-  nav.tabs button.on { color: #19d3c5; }
-  nav.tabs b { position: absolute; top: 2px; inset-inline-start: calc(50% + 6px); background: #c8101c; color: #fff; border-radius: 10px; font-size: 11px; padding: 1px 6px; }
-  .kinds { display: flex; gap: 8px; margin-bottom: 12px; }
-  .kinds button { flex: 1; padding: 12px 6px; border-radius: 12px; border: 1px solid #23393a; background: #101b1d; color: #cfe; font: inherit; font-size: 15px; }
-  .kinds button.on[data-k=urgent] { background: #c8101c; border-color: #ff4b4b; color: #fff; }
-  .kinds button.on[data-k=condolence] { background: #050505; border-color: #e53935; color: #ff5c52; }
-  .kinds button.on[data-k=congrats] { background: #1c8a5a; border-color: #2fb37a; color: #fff; }
-  textarea, input[type=text], input[type=password], select { width: 100%; border-radius: 12px; border: 1px solid #23393a; background: #101b1d; color: #fff; font: inherit; font-size: 16px; padding: 11px 12px; }
-  textarea { height: 104px; resize: none; }
-  #textEn { height: 84px; }
-  .lbl { display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; color: #8aa; margin: 12px 0 5px; }
-  .lbl a { color: #19d3c5; }
-  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
-  .grid label { font-size: 12.5px; color: #8aa; display: flex; flex-direction: column; gap: 5px; }
-  .sign { font-size: 12.5px; color: #9bb; margin-top: 10px; }
-  .actions { display: flex; gap: 8px; margin-top: 14px; }
-  .send { flex: 2; padding: 15px; border: 0; border-radius: 12px; background: #19d3c5; color: #04201d; font: inherit; font-weight: 700; font-size: 17px; }
-  .clear { flex: 1; padding: 15px 8px; border: 1px solid #3a2a2a; border-radius: 12px; background: transparent; color: #f99; font: inherit; font-size: 14px; }
-  button:disabled { opacity: .5; }
-  #status { margin-top: 12px; font-size: 14px; min-height: 20px; line-height: 1.5; }
-  .ok { color: #5ee3a5; } .err { color: #ff7a72; } .muted { color: #8aa; }
-  .hist { margin-bottom: 12px; }
-  .hist:empty { display: none; }
-  .h-title { font-size: 12.5px; color: #8aa; margin-bottom: 5px; }
-  .h { font-size: 14px; padding: 8px 10px; border-inline-start: 3px solid #c8101c; background: #101b1d; border-radius: 8px; margin-bottom: 5px; display: flex; gap: 8px; }
-  .h time { color: #8aa; font-size: 12px; flex: none; padding-top: 1px; }
-  .h.del .tx { text-decoration: line-through; color: #8aa; } .h .gone { font-size: 12px; color: #8aa; flex: none; margin-inline-start: auto; }
-  .h .c { color: #ff8a80; flex: none; font-size: 12.5px; padding-top: 1px; }
-  .hist .more { background: none; border: 0; color: #19d3c5; font: inherit; font-size: 13px; padding: 2px 0; }
-  .inbox-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; font-size: 13px; color: #8aa; }
-  .mini { background: none; border: 1px solid #23393a; color: #9bb; border-radius: 9px; padding: 7px 12px; font: inherit; font-size: 13px; }
-  .msg { background: #101b1d; border: 1px solid #1c2c2e; border-radius: 12px; padding: 11px 12px; margin-bottom: 9px; }
-  .msg.new { border-color: #19d3c5; }
-  .msg .top { display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; color: #8aa; margin-bottom: 7px; flex-wrap: wrap; }
-  .msg .k { font-weight: 700; padding: 1px 8px; border-radius: 6px; }
+  [hidden] { display: none !important; }
+  html { background: var(--bg); color-scheme: dark; }
+  body { margin: 0; min-height: 100vh; font-family: -apple-system, 'SF Arabic', 'Segoe UI', Tahoma, sans-serif; font-size: 14px; color: var(--text);
+    padding: calc(env(safe-area-inset-top) + 12px) 14px calc(env(safe-area-inset-bottom) + 88px); }
+  body::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+    background: radial-gradient(420px 360px at 100% 4%, rgba(0,229,255,.28), transparent 70%), radial-gradient(440px 460px at 0% 34%, rgba(160,60,255,.36), transparent 70%), radial-gradient(520px 380px at 60% 104%, rgba(255,50,190,.28), transparent 70%), var(--bg); }
+  button, select, textarea, input { font: inherit; color: inherit; }
+  button { cursor: pointer; touch-action: manipulation; } button:disabled { opacity: .5; }
+  :focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+  a { color: var(--teal); } .muted { color: var(--dim); } .ok { color: #5ee3a5; } .err { color: #ff8a82; }
+  .card { background: linear-gradient(160deg, rgba(255,255,255,.10), rgba(255,255,255,.035) 45%); border: 1px solid var(--line); border-radius: 18px; box-shadow: inset 0 1px 0 rgba(255,255,255,.14), 0 14px 40px rgba(3,0,25,.45); margin-bottom: 14px; }
+
+  header { position: relative; z-index: 6; display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 14px; }
+  .brand { display: flex; align-items: center; gap: 10px; min-width: 0; } .brand img { width: 34px; height: 34px; border-radius: 9px; }
+  h1 { font-size: 17px; margin: 0; white-space: nowrap; }
+  .stats { font-size: 12.5px; color: var(--soft); background: var(--field); border: 1px solid var(--line); border-radius: 20px; padding: 9px 13px; white-space: nowrap; }
+  .stats .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #3dff9e; box-shadow: 0 0 8px #3dff9e; margin-inline-end: 6px; }
+  .statsBox { position: absolute; top: calc(100% + 6px); inset-inline-end: 0; background: #1a1545; border: 1px solid rgba(47,243,224,.4); border-radius: 14px; padding: 10px 12px; box-shadow: 0 10px 30px #000a; }
+  .statsBox table { border-collapse: collapse; font-size: 13.5px; width: 100%; }
+  .statsBox th, .statsBox td { padding: 6px 12px; text-align: center; } .statsBox th { color: var(--dim); font-weight: 400; }
+  .statsBox td:first-child { text-align: start; } .statsBox tr.all td { color: var(--teal); font-weight: 700; border-top: 1px solid var(--line); }
+  .statsBox .note { font-size: 11.5px; color: var(--dim); margin-top: 8px; line-height: 1.6; max-width: 280px; }
+
+  nav.tabs { position: fixed; inset: auto 12px calc(env(safe-area-inset-bottom) + 10px); z-index: 5; display: flex; gap: 4px; padding: 5px; background: rgba(20,16,54,.88); backdrop-filter: blur(22px) saturate(150%); -webkit-backdrop-filter: blur(22px) saturate(150%); border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 10px 34px rgba(3,0,25,.6); }
+  nav.tabs button { flex: 1; background: none; border: 0; border-radius: 13px; color: var(--soft); font-size: 12.5px; padding: 8px 4px 7px; display: flex; flex-direction: column; align-items: center; gap: 3px; position: relative; }
+  nav.tabs svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  nav.tabs button.on { background: rgba(47,243,224,.13); color: var(--teal); font-weight: 600; box-shadow: inset 0 0 0 1px rgba(47,243,224,.45), 0 0 16px rgba(47,243,224,.22); }
+  nav.tabs b { position: absolute; top: 4px; inset-inline-start: calc(50% + 8px); background: var(--red); color: #fff; border-radius: 10px; font-size: 11px; padding: 1px 6px; }
+
+  .compose { padding: 14px; --ink: #fff; } .compose[data-kind=condolence] { --kind: #7d2ee6; --glow: 150,70,255; } .compose[data-kind=congrats] { --kind: #25e08a; --glow: 37,224,138; --ink: #03210f; }
+  .kinds { display: flex; gap: 4px; padding: 4px; background: var(--field); border: 1px solid var(--line); border-radius: 13px; margin-bottom: 14px; }
+  .kinds button { flex: 1; padding: 11px 6px; border: 0; border-radius: 10px; background: none; color: var(--soft); font-size: 15px; }
+  .kinds button.on { background: var(--kind); color: var(--ink); font-weight: 700; box-shadow: 0 0 20px rgba(var(--glow),.55), inset 0 1px 0 rgba(255,255,255,.35); }
+  .lbl { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 12.5px; color: var(--soft); margin-bottom: 6px; }
+  textarea, input[type=password], select { display: block; width: 100%; border-radius: 11px; border: 1px solid var(--line); background: var(--field); font-size: 16px; padding: 11px 12px; }
+  textarea { resize: none; line-height: 1.65; margin-bottom: 13px; } #text { height: 118px; font-size: 17px; } #textEn { height: 84px; line-height: 1.5; }
+  textarea::placeholder, input::placeholder { color: #8b92bd; }
+  textarea:focus, select:focus, input[type=password]:focus { outline: 0; border-color: var(--teal); box-shadow: 0 0 0 1px var(--teal), 0 0 18px rgba(47,243,224,.25); }
+  select option { background: #18143e; color: #fff; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .grid > * { min-width: 0; }
+  #signRow { display: flex; align-items: center; gap: 8px; font-size: 13.5px; padding: 12px 0; } input[type=checkbox] { accent-color: var(--teal); width: 18px; height: 18px; margin: 0; flex: none; }
+  .actions { display: flex; gap: 10px; margin-top: 14px; }
+  .send { flex: 2; padding: 15px 8px; border: 0; border-radius: 12px; background: linear-gradient(100deg, #2ff3e0, #39b8ff); color: #031a24; font-weight: 700; font-size: 16.5px; box-shadow: 0 0 24px rgba(47,220,240,.45), inset 0 1px 0 rgba(255,255,255,.5); }
+  .send:active:not(:disabled) { box-shadow: 0 0 36px rgba(47,220,240,.75), inset 0 1px 0 rgba(255,255,255,.5); }
+  .ghost { flex: 1; padding: 15px 8px; border: 1px solid var(--line); border-radius: 12px; background: none; color: var(--soft); }
+  #status { font-size: 14px; line-height: 1.6; } #status:not(:empty) { margin-top: 12px; }
+  .need { display: flex; align-items: center; gap: 10px; padding: 11px 14px; border-color: rgba(255,184,77,.5); color: #ffd79a; font-size: 13.5px; line-height: 1.6; } .need span { flex: 1; }
+
+  .p-head { display: flex; align-items: center; gap: 8px; padding: 11px 14px; border-bottom: 1px solid var(--line); }
+  .p-head h2 { font-size: 14.5px; margin: 0; } .p-head .sub { font-size: 12.5px; color: var(--dim); flex: 1; }
+  .empty { padding: 20px 16px; text-align: center; color: var(--dim); font-size: 13.5px; }
+  .h { display: flex; gap: 10px; padding: 10px 14px; border-bottom: 1px solid rgba(190,200,255,.09); font-size: 14px; line-height: 1.6; } .h:last-child { border-bottom: 0; }
+  .h time { color: var(--dim); font-size: 12.5px; flex: none; padding-top: 1px; } .h .x { flex: 1; min-width: 0; overflow-wrap: anywhere; } .h .c { color: #ff9aa8; }
+  .h.del .tx { text-decoration: line-through; color: var(--dim); } .h .gone { font-size: 12px; color: var(--dim); flex: none; }
+  .more { display: block; width: 100%; background: none; border: 0; color: var(--teal); font-size: 13.5px; padding: 12px; }
+  .mini { background: none; border: 1px solid var(--line); color: var(--soft); border-radius: 9px; padding: 9px 13px; font-size: 13px; white-space: nowrap; }
+  .mini.main { border-color: rgba(47,243,224,.5); color: var(--teal); background: rgba(47,243,224,.09); }
+  .mini.bad { border-color: rgba(255,90,120,.45); color: #ff9aa8; }
+
+  .inbox-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; font-size: 13.5px; color: var(--dim); }
+  .msg { background: rgba(255,255,255,.055); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; margin-bottom: 10px; }
+  .msg.new { border-color: var(--teal); box-shadow: 0 0 16px rgba(47,243,224,.16); }
+  .msg .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: var(--dim); margin-bottom: 8px; flex-wrap: wrap; }
+  .msg .k { font-weight: 700; padding: 2px 9px; border-radius: 7px; }
   .k.suggestion { background: #123c38; color: #5fe8da; } .k.note { background: #2a2f12; color: #e6dc6a; } .k.complaint { background: #3c1214; color: #ff8a80; }
-  .msg .txt { font-size: 15px; line-height: 1.65; white-space: pre-wrap; -webkit-user-select: text; user-select: text; }
-  .msg .ar { margin-top: 7px; padding-top: 7px; border-top: 1px dashed #23393a; font-size: 14px; color: #cfe; }
-  .card { background: #101b1d; border: 1px solid #1c2c2e; border-radius: 14px; padding: 14px; margin-bottom: 12px; }
-  .card h2 { font-size: 15px; margin: 0 0 6px; color: #cfe; }
-  .card p { font-size: 13px; color: #8aa; margin: 0 0 10px; line-height: 1.6; }
+  .msg .txt { font-size: 15px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+  .msg .ar { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); line-height: 1.7; color: #cfe; }
+
+  .set { padding: 16px; } .set h2 { font-size: 15px; margin: 0 0 4px; } .set p { font-size: 13px; color: var(--dim); margin: 0 0 12px; line-height: 1.7; } .set input[type=password] { margin-bottom: 10px; }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  .pill { font-size: 12.5px; padding: 3px 10px; border-radius: 20px; background: #0b1214; border: 1px solid #23393a; }
-  .pill.yes { color: #5ee3a5; border-color: #1f5a43; } .pill.no { color: #ff8a80; border-color: #5a2323; }
-  .file-btn { position: relative; overflow: hidden; display: inline-block; }
-  .file-btn input { position: absolute; inset: 0; opacity: 0; }
-  .setup { text-align: center; padding: 40px 10px; }
-  .setup h2 { color: #19d3c5; font-size: 18px; }
-  .setup p { color: #9bb; font-size: 14px; line-height: 1.7; }
-  .big { display: inline-block; padding: 14px 22px; border-radius: 12px; background: #19d3c5; color: #04201d; font-weight: 700; font-size: 16px; }
+  .pill { font-size: 12.5px; padding: 5px 11px; border-radius: 20px; background: var(--field); border: 1px solid var(--line); }
+  .pill.yes { color: #5ee3a5; border-color: rgba(94,227,165,.4); } .pill.no { color: #ff9aa8; border-color: rgba(255,90,120,.45); }
+  .file-btn { position: relative; overflow: hidden; display: inline-block; } .file-btn input { position: absolute; inset: 0; opacity: 0; }
+  .setup { text-align: center; padding: 26px 0; } .setup h2 { font-size: 19px; margin: 0 0 10px; } .setup > p { color: var(--soft); font-size: 14px; line-height: 1.8; }
+  .big { padding: 14px 24px; border-radius: 12px; background: linear-gradient(100deg, #2ff3e0, #39b8ff); color: #031a24; font-weight: 700; font-size: 16px; box-shadow: 0 0 24px rgba(47,220,240,.45); }
   .icons { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
   .icons button { padding: 0; border: 2px solid transparent; border-radius: 14px; background: none; aspect-ratio: 1; overflow: hidden; }
-  .icons button.on { border-color: #19d3c5; }
-  .icons img { width: 100%; height: 100%; display: block; border-radius: 12px; }
-  [hidden] { display: none !important; }
-  #signRow { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; } #signRow[hidden] { display: none; } #signRow input { width: auto; accent-color: #19d3c5; }
+  .icons button.on { border-color: var(--teal); box-shadow: 0 0 14px rgba(47,243,224,.45); } .icons img { width: 100%; height: 100%; display: block; border-radius: 11px; }
+
+  /* شبّاك المعاينة (الشكل الأساسي بـ preview.js المشترك مع الكمبيوتر) */
+  body .pv-back { background: rgba(6,3,28,.66); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+  body .pv-card { background: rgba(27,22,68,.95); border-color: rgba(190,200,255,.22); border-radius: 20px; box-shadow: 0 20px 70px #000a, 0 0 50px rgba(120,80,255,.25); }
+  body .pv-card h2 { color: var(--teal); } body .pv-sub, body .pv-meta, body .pv-lbl { color: var(--soft); }
+  body .pv-card select { display: inline-block; width: auto; background: #18143e; border-color: var(--line); } body .pv-mini, body .pv-no { border-color: var(--line); color: var(--soft); }
+  body .pv-ok { box-shadow: 0 0 22px rgba(47,220,240,.4); } body .pv-ok.urgent { background: #e0173f; box-shadow: 0 0 24px rgba(255,45,85,.55); }
+  body .pv-warn.info { background: rgba(47,243,224,.09); border-color: rgba(47,243,224,.3); color: #c9fff8; }
+  @media (min-width: 700px) { body { max-width: 640px; margin-inline: auto; } nav.tabs { max-width: 612px; margin-inline: auto; } }
 </style>
 </head>
 <body>
-  <header><h1>Widget Sender</h1><div class="stats" id="stats">…</div></header>
+  <header><div class="brand"><img id="brandIcon" src="icons/ya-ali-indigo.png" alt="" /><h1>Widget Sender</h1></div><button class="stats" id="stats">…</button><div class="statsBox" id="statsBox" hidden></div></header>
 
   <!-- أول مرة: استيراد المفاتيح -->
   <section id="setup" class="setup" hidden>
@@ -92,43 +113,45 @@
     <p>لازم تختار ملفات المفاتيح مرة وحدة بس:<br><b>private-key.pem</b> (للإرسال) و <b>feedback-private.pem</b> (للوارد).<br>بينحفظوا بس عهالتلفون، وما بيطلعوا لأي مكان.</p>
     <label class="file-btn big">اختار الملفات<input type="file" id="keyFiles" multiple /></label>
     <p id="setupMsg"></p>
-    <div class="card" style="text-align:right;margin-top:24px"><h2>أيقونة التطبيق</h2><p>نقّي الشكل، وبعدين «ثبّت عالشاشة الرئيسية».</p><div class="icons" data-icons></div><button class="mini" data-install style="margin-top:10px">ثبّت عالشاشة الرئيسية</button></div>
+    <div class="card set" style="text-align:right;margin-top:26px"><h2>أيقونة التطبيق</h2><p>نقّي الشكل، وبعدين «ثبّت عالشاشة الرئيسية».</p><div class="icons" data-icons></div><button class="mini" data-install style="margin-top:10px">ثبّت عالشاشة الرئيسية</button></div>
   </section>
 
   <section id="t-send" hidden>
-    <div class="kinds">
-      <button data-k="urgent" class="on">عاجل</button>
-      <button data-k="condolence">تعزية</button>
-      <button data-k="congrats">تبريك</button>
-    </div>
-    <div class="hist" id="hist"></div>
-    <textarea id="text" placeholder="نص الرسالة…"></textarea>
-    <div class="lbl"><span>بالإنكليزي — بتنترجم لحالها، وفيك تعدّلها</span><span id="trState"></span></div>
-    <textarea id="textEn" dir="ltr" placeholder="English translation…"></textarea>
-    <div class="grid">
-      <label id="countryRow">البلد
+    <div class="card need" id="needKey" hidden><span>لازم تحط مفتاح GitHub لتقدر تبعت.</span><button class="mini main" id="goKey">الإعدادات</button></div>
+    <div class="card compose" id="compose" data-kind="urgent">
+      <div class="kinds">
+        <button data-k="urgent" class="on">عاجل</button>
+        <button data-k="condolence">تعزية</button>
+        <button data-k="congrats">تبريك</button>
+      </div>
+      <label class="lbl" for="text">نص الرسالة</label>
+      <textarea id="text" placeholder="اكتب الرسالة"></textarea>
+      <div class="lbl"><label for="textEn">بالإنكليزي (بتنترجم لحالها، وفيك تعدّلها)</label><span id="trState"></span></div>
+      <textarea id="textEn" dir="ltr" placeholder="English translation"></textarea>
+      <div class="grid">
+        <div id="countryRow"><label class="lbl" for="country">البلد</label>
         <select id="country">
           <option value="">— بلا بلد —</option>
           <option value="لبنان|Lebanon">لبنان</option><option value="فلسطين|Palestine">فلسطين</option><option value="إيران|Iran">إيران</option><option value="العراق|Iraq">العراق</option><option value="اليمن|Yemen">اليمن</option><option value="سوريا|Syria">سوريا</option>
           <option disabled>──────────</option>
           <option value="السعودية|Saudi Arabia">السعودية</option><option value="البحرين|Bahrain">البحرين</option><option value="الكويت|Kuwait">الكويت</option><option value="قطر|Qatar">قطر</option><option value="الإمارات|UAE">الإمارات</option><option value="عُمان|Oman">عُمان</option><option value="الأردن|Jordan">الأردن</option><option value="مصر|Egypt">مصر</option><option value="ليبيا|Libya">ليبيا</option><option value="تونس|Tunisia">تونس</option><option value="الجزائر|Algeria">الجزائر</option><option value="المغرب|Morocco">المغرب</option><option value="السودان|Sudan">السودان</option><option value="تركيا|Turkey">تركيا</option><option value="أفغانستان|Afghanistan">أفغانستان</option><option value="باكستان|Pakistan">باكستان</option><option value="الهند|India">الهند</option><option value="أذربيجان|Azerbaijan">أذربيجان</option><option value="نيجيريا|Nigeria">نيجيريا</option><option value="فنزويلا|Venezuela">فنزويلا</option><option value="كوبا|Cuba">كوبا</option><option value="روسيا|Russia">روسيا</option><option value="الصين|China">الصين</option><option value="كوريا الشمالية|North Korea">كوريا الشمالية</option><option value="أميركا|USA">أميركا</option><option value="بريطانيا|UK">بريطانيا</option><option value="فرنسا|France">فرنسا</option><option value="ألمانيا|Germany">ألمانيا</option><option value="أوروبا|Europe">أوروبا</option><option value="الأمم المتحدة|United Nations">الأمم المتحدة</option><option value="العالم|World">العالم</option>
-        </select>
-      </label>
-      <label>بتضل ظاهرة
+        </select></div>
+        <div id="signBox" hidden><span class="lbl">التوقيع</span><label id="signRow"><input type="checkbox" id="withSign" checked /> «علي شعيب»</label></div>
+        <div><label class="lbl" for="secs">بتضلّ ظاهرة</label>
         <select id="secs">
           <option value="5">٥ ثواني</option><option value="10" selected>١٠ ثواني</option><option value="30">٣٠ ثانية</option><option value="60">دقيقة</option><option value="600">١٠ دقايق</option><option value="3600">ساعة</option><option value="86400">يوم</option>
-        </select>
-      </label>
+        </select></div>
+      </div>
+      <div class="actions">
+        <button class="send" id="send">معاينة وإرسال</button>
+        <button class="ghost" id="clear">إيقاف الحالية</button>
+      </div>
+      <div id="status" role="status"></div>
     </div>
-    <div class="sign" id="sign">العاجل يظهر بلا توقيع</div><label class="sign" id="signRow" hidden><input type="checkbox" id="withSign" checked /> مع توقيع «علي شعيب»</label>
-    <div class="actions">
-      <button class="send" id="send">إرسال</button>
-      <button class="clear" id="clear">إيقاف الحالية</button>
+    <div class="card">
+      <div class="p-head"><h2>عاجل اليوم</h2><span class="sub" id="histCount"></span><button class="mini bad" id="purge">حذف الأرشيف كلّه</button></div>
+      <div id="hist"><div class="empty">عم يحمّل…</div></div>
     </div>
-    <div class="actions">
-      <button class="clear" id="purge">حذف أرشيف الأخبار والتبريكات عند الكل</button>
-    </div>
-    <div id="status"></div>
   </section>
 
   <section id="t-inbox" hidden>
@@ -137,44 +160,32 @@
   </section>
 
   <section id="t-set" hidden>
-    <div class="card"><h2>أيقونة التطبيق</h2><p>نفس أيقونات الويدجت. بعد ما تنقّي، كبوس «ثبّت عالشاشة الرئيسية» وامسح الأيقونة القديمة.</p><div class="icons" data-icons></div><button class="mini" data-install style="margin-top:10px">ثبّت عالشاشة الرئيسية</button></div>
-    <div class="card">
+    <div class="card set">
+      <h2>مفتاح GitHub (للإرسال)</h2>
+      <p>الرسالة بتنبعت بهالمفتاح وعبر ntfy بنفس الوقت. المفتاح لازم يكون لمستودع lebanese-shia-widget، و Contents عليها Read and write. بينحفظ بس عهالتلفون.</p>
+      <input type="password" id="ghTok" placeholder="github_pat_…" dir="ltr" autocomplete="off" aria-label="مفتاح GitHub" />
+      <div class="row"><button class="mini main" id="ghSave">حفظ</button><button class="mini" id="ghCheck">افحص المفتاح</button><button class="mini" id="ghDel">مسح</button><span class="muted" id="ghState"></span></div>
+      <div id="ghMsg" style="margin-top:8px;font-size:13.5px;line-height:1.6"></div>
+    </div>
+    <div class="card set"><h2>أيقونة التطبيق</h2><p>نفس أيقونات الويدجت. بعد ما تنقّي، كبوس «ثبّت عالشاشة الرئيسية» وامسح الأيقونة القديمة.</p><div class="icons" data-icons></div><button class="mini" data-install style="margin-top:10px">ثبّت عالشاشة الرئيسية</button></div>
+    <div class="card set">
       <h2>المفاتيح</h2>
       <div class="row" style="margin-bottom:10px"><span class="pill" id="kSign"></span><span class="pill" id="kFb"></span></div>
       <div class="row"><label class="file-btn mini">بدّل ملفات المفاتيح<input type="file" id="keyFiles2" multiple /></label><button class="mini" id="kDel">امسح المفاتيح من التلفون</button></div>
     </div>
-    <div class="card">
-      <h2>إرسال فوري (آيفون)</h2>
-      <p>بتعمل اختصار مرة وحدة، وبعدها الرسائل بتوصل فوراً بدل دقيقتين:</p>
-      <ol style="margin:0 0 10px;padding-inline-start:20px;font-size:13.5px;line-height:1.8">
-        <li>افتح تطبيق «الاختصارات» (Shortcuts) وكبوس +.</li>
-        <li>سمّي الاختصار بالزبط: <b dir="ltr">Widget Send</b> <button class="mini" id="scCopy">انسخ الاسم</button></li>
-        <li>زيد الإجراء <b dir="ltr">Get Contents of URL</b>، وحط الرابط: <b dir="ltr">https://ntfy.sh</b></li>
-        <li>افتح تفاصيله وغيّر هالتلاتة:<br><b dir="ltr" style="display:inline-block">Method: POST</b><br><b dir="ltr" style="display:inline-block">Request Body: File</b><br><b dir="ltr" style="display:inline-block">File: Shortcut Input</b></li>
-        <li>احفظ، ورجاع لهون وكبوس «جرّب». إذا سألك السماح لـ ntfy.sh، وافق.</li>
-      </ol>
-      <div class="row"><button class="mini" id="scTest">جرّب (ما بتوصل لحدا)</button><label class="muted"><input type="checkbox" id="scOn" /> مفعّل</label></div>
-      <div id="scState" style="margin-top:8px;font-size:13.5px"></div>
-    </div>
-    <div class="card">
-      <h2>مفتاح GitHub (احتياط)</h2>
-      <p>الرسائل بتنبعت فوراً عبر ntfy. إذا تعذّر (ntfy صار أحياناً يمنع الإرسال من صفحات الويب)، بتنبعت عبر GitHub والويدجتات بتشوفها خلال دقيقتين. اعمل رمز fine-grained بس لمستودع lebanese-shia-widget، بصلاحية Contents: Read and write. بينحفظ بس عهالتلفون.</p>
-      <input type="password" id="ghTok" placeholder="github_pat_…" dir="ltr" autocomplete="off" />
-      <div class="row" style="margin-top:8px"><button class="mini" id="ghSave">حفظ</button><button class="mini" id="ghDel">مسح</button><span class="muted" id="ghState"></span></div>
-    </div>
-    <div class="card">
+    <div class="card set">
       <h2>مفتاح Claude للترجمة</h2>
       <p>اختياري. بلاه بيترجم Google. بينحفظ بس عهالتلفون.</p>
       <input type="password" id="ckey" placeholder="sk-ant-…" dir="ltr" autocomplete="off" />
-      <div class="row" style="margin-top:8px"><button class="mini" id="ckSave">حفظ</button><button class="mini" id="ckDel">مسح</button><span class="muted" id="ckState"></span></div>
+      <div class="row" style="margin-top:8px"><button class="mini main" id="ckSave">حفظ</button><button class="mini" id="ckDel">مسح</button><span class="muted" id="ckState"></span></div>
     </div>
     <p class="muted" style="font-size:12px;text-align:center">تنفيذ: علي شعيب</p>
   </section>
 
   <nav class="tabs" id="tabs" hidden>
-    <button data-t="send" class="on"><span class="ic">✉︎</span>إرسال</button>
-    <button data-t="inbox"><span class="ic">☷</span>الوارد<b id="unread" hidden></b></button>
-    <button data-t="set"><span class="ic">⚙︎</span>الإعدادات</button>
+    <button data-t="send" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10 14M21 3l-7 18-4-7-7-4z"/></svg>إرسال</button>
+    <button data-t="inbox"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13l2.5-8h11L20 13v6H4zM4 13h5a3 3 0 0 0 6 0h5"/></svg>الوارد<b id="unread" hidden></b></button>
+    <button data-t="set"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg>الإعدادات</button>
   </nav>
 
 <script src="preview.js"></script>

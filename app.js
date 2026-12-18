@@ -35,8 +35,8 @@ async function importKeyFiles(files) {
 }
 
 // ---------- الإرسال ----------
-// أول شي ntfy (فوري). إذا تعذّر (ntfy.sh صار أحياناً يمنع الإرسال من صفحات الويب) منبعت عبر GitHub (broadcast.json)،
-// والويدجتات بتشوفه خلال دقيقتين.
+// كل رسالة بتروح عبر ntfy و GitHub (broadcast.json) بنفس الوقت. ntfy.sh بيرفض الإرسال من صفحات الويب (403)، فـ GitHub هو اللي بيمشي فعلياً:
+// ويدجت الكمبيوتر بيشوفه خلال دقيقتين، وإذا خطوة «Instant relay» موجودة بالمستودع بتنقله عالقناة الفورية لحالها.
 // إذا ما في إنترنت: منحفظ الرسالة ومنرجع نبعتها لحالنا أول ما يرجع (لحد نص ساعة).
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function githubPut(env, type) {
@@ -67,58 +67,13 @@ async function publish(msg) {
   const payload = JSON.stringify(msg);
   const sig = b64(await crypto.subtle.sign({ name: 'Ed25519' }, signKey, enc.encode(payload)));
   const env = JSON.stringify({ payload, sig });
-  if (ls.get('sc', false)) { startShortcut({ topic: TOPIC, env, id: msg.id, type: msg.type }); return { shortcut: true, errors: [] }; }
-  const n = await ntfySend(env);
-  if (n.ok) return { ntfy: true, github: false, errors: [] };
-  const g = await githubPut(env, msg.type);
-  const result = { ntfy: false, github: g.ok, errors: g.ok ? [] : [n.err, g.err], queued: false };
+  // الاتنين سوا: ntfy (فوري، بس هلّق بيرفض صفحات الويب) و GitHub بالمفتاح
+  const [n, g] = await Promise.all([ntfySend(env), githubPut(env, msg.type)]);
+  const result = { id: msg.id, ntfy: n.ok, github: g.ok, errors: n.ok || g.ok ? [] : [g.err], queued: false };
+  if (n.ok) return result;
   if (!g.ok && !g.noRetry && msg.type !== 'clear') { queuePending(env, msg); result.queued = true; }
   return result;
 }
-// ---------- إرسال فوري من الآيفون عبر تطبيق «الاختصارات» ----------
-// ntfy.sh بيرفض الإرسال من صفحات الويب، فالصفحة بتوقّع الرسالة وبتسلّمها لاختصار «Widget Send»، وهو بيبعتها لـ https://ntfy.sh.
-// الاختصار ما بيعرف شي عن المحتوى: منعطيه {topic, message} جاهزين. وبعدها منقرا القناة لنتأكد إنها وصلت عنجد.
-const SC_NAME = 'Widget Send';
-const scUrl = (topic, message) => 'shortcuts://run-shortcut?name=' + encodeURIComponent(SC_NAME) + '&input=text&text=' + encodeURIComponent(JSON.stringify({ topic, message }));
-function openShortcut(p) { const a = document.createElement('a'); a.href = scUrl(p.topic, p.env); document.body.appendChild(a); a.click(); a.remove(); }
-function startShortcut(p) { ls.set('scWait', { ...p, at: Date.now() }); openShortcut(p); scTries = 0; watchShortcut(); }
-let scTries = 0, scBusy = false;
-const lockSend = (on) => { $('send').disabled = $('clear').disabled = $('purge').disabled = on; };
-function scEnd(p, cls, text) {
-  ls.set('scWait', null); lockSend(false);
-  const st = $(p.test ? 'scState' : 'status'); st.className = cls; st.textContent = text;
-}
-async function watchShortcut() {
-  const p = ls.get('scWait', null);
-  if (!p || scBusy || document.hidden) return;
-  scBusy = true; if (!p.test) lockSend(true);
-  const st = $(p.test ? 'scState' : 'status');
-  try {
-    st.className = ''; st.textContent = 'عم نتأكد إنها وصلت…';
-    for (; scTries < 8; scTries++) {
-      if (document.hidden) return; // منكمّل لمّا ترجع عالصفحة
-      let hit = false; try { hit = (await ntfyPoll(p.topic)).some((m) => String(m.message).includes(p.id)); } catch {}
-      if (hit) {
-        if (p.test) { ls.set('sc', true); refreshSettings(); return scEnd(p, 'ok', '✓ زبط! من هلق الإرسال فوري'); }
-        if (p.type !== 'clear' && p.type !== 'purge') clearCompose();
-        scEnd(p, 'ok', p.type === 'clear' ? '✓ انوقفت الرسالة عند الكل' : p.type === 'purge' ? '✓ انبعت طلب حذف الأرشيف' : '✓ انبعتت فوراً');
-        setTimeout(loadHist, 1500); return;
-      }
-      await sleep(1500);
-    }
-    st.className = 'err'; st.textContent = p.test ? 'ما وصلت التجربة. تأكد من اسم الاختصار والخطوات. ' : 'ما وصلت لهلق. ';
-    const btn = (t, f) => { const b = document.createElement('button'); b.className = 'mini'; b.style.margin = '6px 4px 0'; b.textContent = t; b.onclick = f; st.append(b); };
-    btn('جرّب كمان', () => { scTries = 0; openShortcut(p); watchShortcut(); });
-    if (!p.test) btn('ابعتها عبر GitHub', async () => {
-      st.className = ''; st.textContent = 'عم يبعت…';
-      const g = await githubPut(p.env, p.type);
-      if (g.ok && p.type !== 'clear' && p.type !== 'purge') clearCompose();
-      scEnd(p, g.ok ? 'ok' : 'err', g.ok ? '✓ انبعتت عبر GitHub: بتوصل للكمبيوتر خلال دقيقتين' : 'مشكلة: ' + g.err);
-    });
-    btn('إلغاء', () => scEnd(p, '', ''));
-  } finally { scBusy = false; }
-}
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { scTries = 0; watchShortcut(); } });
 function queuePending(env, msg) {
   const q = ls.get('pending', []).filter((p) => p.id !== msg.id);
   q.push({ id: msg.id, type: msg.type, env, at: Date.now() }); ls.set('pending', q);
@@ -205,9 +160,10 @@ async function loadHist() {
     for (const x of out) x.del = dels.some((d) => (d.delId && d.delId === x.id) || (d.delAt && d.delAt === x.at));
     const live = out.filter((x) => !x.del).length;
     const shown = histOpen ? out : out.slice(0, 3);
-    $('hist').innerHTML = out.length ? '<div class="h-title">عاجل اليوم (' + AR(live) + ')</div>' + shown.map((x) => '<div class="h' + (x.del ? ' del' : '') + '"><time>' + hm(x.at) + '</time>' + (x.country ? '<span class="c">' + esc(x.country) + '</span>' : '') + '<span class="tx">' + esc(x.text) + '</span>' + (x.del ? '<span class="gone">محذوفة</span>' : '') + '</div>').join('') + (out.length > 3 ? `<button class="more" id="histMore">${histOpen ? 'أقل' : 'كل عاجل اليوم'}</button>` : '') : '';
+    $('histCount').textContent = live ? AR(live) : '';
+    $('hist').innerHTML = out.length ? shown.map((x) => '<div class="h' + (x.del ? ' del' : '') + '"><time>' + hm(x.at) + '</time><span class="x">' + (x.country ? '<span class="c">' + esc(x.country) + '</span> ' : '') + '<span class="tx">' + esc(x.text) + '</span></span>' + (x.del ? '<span class="gone">انحذفت</span>' : '') + '</div>').join('') + (out.length > 3 ? `<button class="more" id="histMore">${histOpen ? 'أقل' : 'كل عاجل اليوم'}</button>` : '') : '<div class="empty">ما في عاجل اليوم.</div>';
     const mb = $('histMore'); if (mb) mb.onclick = () => { histOpen = !histOpen; loadHist(); };
-  } catch {}
+  } catch { if ($('hist').textContent.includes('عم يحمّل')) $('hist').innerHTML = '<div class="empty">ما قدرت حمّل الرسائل. شوف الإنترنت.</div>'; }
 }
 
 // ---------- الوارد ----------
@@ -261,19 +217,20 @@ async function pollUsers() {
   } catch {}
   ls.set('users', users); ls.set('gone', gone);
   const list = Object.values(users), now = Date.now();
-  const isOn = (u) => now - u.seen < 15 * 60 * 1000, isAnd = (u) => u.p === 'android'; // بلا p = كمبيوتر (نسخ الكمبيوتر ما بتبعت p)
-  const online = list.filter(isOn), today = list.filter((u) => now - u.seen < 864e5).length;
-  const and = list.filter(isAnd).length, andOn = online.filter(isAnd).length;
-  $('stats').innerHTML = '<span class="dot"></span>' + AR(online.length) + ' أونلاين · ' + AR(list.length) + ' جهاز'
-    + '<small class="plat">كمبيوتر ' + AR(list.length - and) + ' · أندرويد ' + AR(and) + '</small>';
-  $('stats').title = 'أونلاين: كمبيوتر ' + (online.length - andOn) + ' · أندرويد ' + andOn + ' · اليوم: ' + today;
+  // بلا p = كمبيوتر (نسخ الكمبيوتر ما بتبعت p)
+  const cnt = (l) => ({ online: l.filter((u) => now - u.seen < 15 * 60e3).length, today: l.filter((u) => now - u.seen < 864e5).length, total: l.length });
+  const all = cnt(list), row = (name, c, cls) => `<tr class="${cls || ''}"><td>${name}</td><td>${AR(c.online)}</td><td>${AR(c.today)}</td><td>${AR(c.total)}</td></tr>`;
+  $('stats').innerHTML = '<span class="dot"></span>' + AR(all.online) + ' أونلاين · ' + AR(all.total) + ' جهاز';
+  $('statsBox').innerHTML = '<table><tr><th></th><th>أونلاين</th><th>اليوم</th><th>الأجهزة</th></tr>' + row('كمبيوتر', cnt(list.filter((u) => u.p !== 'android'))) + row('أندرويد', cnt(list.filter((u) => u.p === 'android'))) + row('الكل', all, 'all') + '</table><div class="note">أونلاين: آخر ١٥ دقيقة · اليوم: آخر ٢٤ ساعة · الأجهزة: كل جهاز شافه هالتلفون</div>';
 }
+$('stats').onclick = (e) => { e.stopPropagation(); $('statsBox').hidden = !$('statsBox').hidden; };
+document.addEventListener('click', (e) => { if (!e.target.closest('#statsBox')) $('statsBox').hidden = true; });
 
 // ---------- أيقونة التطبيق (نفس أيقونات الويدجت) ----------
 const ICONS = ['ya-ali-indigo', 'ya-ali-azure', 'zahra-gold', 'zahra-violet', 'ruqayya-crimson', 'abbas-royal-gold', 'aba-abdillah-crimson', 'hussain-script-ring', 'hussain-classic'];
 function renderIcons() {
   const cur = ls.get('icon', 'ya-ali-indigo');
-  $('touchIcon').href = 'icons/' + cur + '.png'; // لـ «إضافة إلى الشاشة الرئيسية» من Safari كمان
+  $('brandIcon').src = $('touchIcon').href = 'icons/' + cur + '.png'; // لـ «إضافة إلى الشاشة الرئيسية» من Safari كمان
   document.querySelectorAll('[data-icons]').forEach((box) => {
     box.innerHTML = ICONS.map((i) => `<button data-icon="${i}" class="${i === cur ? 'on' : ''}"><img src="icons/${i}.png" alt=""></button>`).join('');
   });
@@ -317,7 +274,7 @@ function refreshSettings() {
   $('kSign').className = 'pill ' + (signKey ? 'yes' : 'no'); $('kSign').textContent = signKey ? '✓ مفتاح الإرسال' : '✗ مفتاح الإرسال';
   $('kFb').className = 'pill ' + (fbKey ? 'yes' : 'no'); $('kFb').textContent = fbKey ? '✓ مفتاح الوارد' : '✗ مفتاح الوارد';
   $('ghState').textContent = ls.get('ghTok', '') ? '✓ محفوظ' : 'ما في';
-  $('scOn').checked = !!ls.get('sc', false);
+  $('needKey').hidden = !!ls.get('ghTok', '');
   $('ckState').textContent = ls.get('ckey', '') ? '✓ محفوظ' : 'ما في';
 }
 function showApp() {
@@ -336,21 +293,32 @@ async function onKeyFiles(input, msgEl) {
 $('keyFiles').onchange = (e) => onKeyFiles(e.target, $('setupMsg'));
 $('keyFiles2').onchange = (e) => onKeyFiles(e.target, null);
 $('kDel').onclick = async () => { if (!confirm('أكيد بدك تمسح المفاتيح من هالتلفون؟')) return; await kvSet('sign', null); await kvSet('fb', null); signKey = fbKey = null; showApp(); };
-$('ghSave').onclick = () => { const v = $('ghTok').value.trim(); if (v) ls.set('ghTok', v); $('ghTok').value = ''; refreshSettings(); };
-$('ghDel').onclick = () => { ls.set('ghTok', ''); refreshSettings(); };
-$('scTest').onclick = () => { // تجربة على قناة عشوائية فاضية: ما بتوصل لحدا
-  const id = 'test' + newId(); startShortcut({ topic: 'lsw-test-' + crypto.randomUUID().replace(/-/g, '').slice(0, 20), env: id, id, test: true });
-};
-$('scOn').onchange = () => ls.set('sc', $('scOn').checked);
-$('scCopy').onclick = async () => { try { await navigator.clipboard.writeText(SC_NAME); $('scCopy').textContent = '✓ انتسخ'; } catch {} };
+$('ghSave').onclick = () => { const v = $('ghTok').value.trim(); if (!v) return; ls.set('ghTok', v); $('ghTok').value = ''; refreshSettings(); checkKey(); };
+$('ghCheck').onclick = () => checkKey();
+$('goKey').onclick = () => { setTab('set'); scrollTo(0, 0); };
+// فحص المفتاح بلا ما يتغيّر شي: منطلب كتابة نفس الملف بـ sha غلط. 409 = إله صلاحية كتابة، 403/404 = ما إله
+async function checkKey() {
+  const st = $('ghMsg'), tok = ls.get('ghTok', ''), say = (c, t) => { st.className = c; st.textContent = t; };
+  if (!tok) return say('err', 'ما في مفتاح محفوظ.');
+  say('', 'عم نفحص المفتاح…');
+  const H = { Authorization: 'Bearer ' + tok, Accept: 'application/vnd.github+json' }, url = `https://api.github.com/repos/${REPO}/contents/broadcast.json`;
+  try {
+    const g = await fetch(url, { headers: H, cache: 'no-store', signal: AbortSignal.timeout(15000) });
+    if (g.status === 401) return say('err', 'المفتاح غلط أو خلصت مدته.');
+    if (!g.ok) return say('err', 'المفتاح ما بيوصل للمستودع lebanese-shia-widget (' + g.status + ').');
+    const p = await fetch(url, { method: 'PUT', headers: H, signal: AbortSignal.timeout(15000), body: JSON.stringify({ message: 'key check', content: (await g.json()).content.replace(/\s/g, ''), sha: '0'.repeat(40) }) });
+    if (p.status === 409 || p.ok) return say('ok', '✓ المفتاح شغّال، وفيك تبعت.');
+    say('err', p.status === 403 || p.status === 404 ? 'المفتاح بيقرا بس. لازم Contents تكون Read and write، وعلى مستودع lebanese-shia-widget.' : 'ما قدرت إتأكد (GitHub ' + p.status + ').');
+  } catch { say('err', 'ما قدرت أوصل لـ GitHub. شوف الإنترنت وجرّب كمان.'); }
+}
+$('ghDel').onclick = () => { ls.set('ghTok', ''); $('ghMsg').textContent = ''; refreshSettings(); };
 $('ckSave').onclick = () => { const v = $('ckey').value.trim(); if (v) ls.set('ckey', v); $('ckey').value = ''; refreshSettings(); };
 $('ckDel').onclick = () => { ls.set('ckey', ''); refreshSettings(); };
 document.querySelectorAll('#tabs button').forEach((b) => b.onclick = () => setTab(b.dataset.t));
 document.querySelectorAll('.kinds button').forEach((b) => b.onclick = () => {
   kind = b.dataset.k;
   document.querySelectorAll('.kinds button').forEach((x) => x.classList.toggle('on', x === b));
-  $('sign').textContent = 'العاجل يظهر بلا توقيع'; $('sign').hidden = kind !== 'urgent'; $('signRow').hidden = kind === 'urgent';
-  $('countryRow').style.visibility = kind === 'urgent' ? 'visible' : 'hidden';
+  $('compose').dataset.kind = kind; $('signBox').hidden = kind === 'urgent'; $('countryRow').hidden = kind !== 'urgent'; // العاجل بلا توقيع
 });
 $('inbox').addEventListener('click', (e) => { const m = e.target.closest('.msg.new'); if (m) markRead(m.dataset.id); });
 $('readAll').onclick = () => markRead('');
@@ -362,17 +330,28 @@ async function go(type) {
   if (type === 'clear' && !confirm('توقف الرسالة الظاهرة هلق عند كل الناس؟')) return;
   if (type === 'purge' && !confirm('تحذف أرشيف الأخبار والتعازي والتبريكات من تطبيقات كل المستخدمين؟ ما فيك ترجّعه.')) return;
   $('send').disabled = $('clear').disabled = $('purge').disabled = true;
-  $('status').className = ''; $('status').textContent = 'عم يبعت…';
+  watchNo++; $('status').className = ''; $('status').textContent = 'عم يبعت…';
   const r = await send(type);
-  if (r.shortcut) return; // watchShortcut بيكمّل: بيتأكد وبيفتح الأزرار
   $('send').disabled = $('clear').disabled = $('purge').disabled = false;
-  const parts = [];
-  if (r.ntfy) parts.push(type === 'clear' ? 'وقفت عند الكل' : type === 'purge' ? 'انحذف الأرشيف عند التطبيقات المفتوحة، والباقي أول ما يفتحوا' : 'وصلت فوراً للويدجتات المفتوحة');
-  if (r.github) parts.push((type === 'purge' ? 'ntfy ما مشي، فبعتّها عبر GitHub: الأرشيف بينحذف عند الكل خلال دقائق' : type === 'clear' ? 'ntfy ما مشي، فبعتّها عبر GitHub: بتوقف عند الكل خلال دقيقتين' : 'ntfy ما مشي، فبعتّها عبر GitHub: بتطلع عند الكل خلال دقيقتين'));
-  if (r.github) r.errors = [];
-  $('status').textContent = '';
-  if (parts.length) { $('status').className = 'ok'; $('status').textContent = (type === 'clear' ? 'انوقفت الرسالة — ' : type === 'purge' ? 'انحذف الأرشيف — ' : '✓ ') + parts.join('، '); if (type !== 'clear' && type !== 'purge') clearCompose(); setTimeout(loadHist, 1500); }
-  if (r.errors && r.errors.length) { $('status').className = parts.length ? 'ok' : 'err'; $('status').textContent += (parts.length ? ' — ' : '') + 'مشكلة: ' + r.errors.join(' | ') + (r.queued ? ' — حفظتها، ورح ترجع تنبعت لحالها أول ما يرجع الاتصال (خلّي الصفحة مفتوحة)' : ''); }
+  const st = $('status'), bare = type === 'clear' || type === 'purge';
+  const head = type === 'clear' ? 'انبعت طلب الإيقاف' : type === 'purge' ? 'انبعت طلب حذف الأرشيف' : 'انبعتت الرسالة';
+  if (r.ntfy || r.github) {
+    if (!bare) clearCompose();
+    st.className = 'ok'; st.textContent = '✓ ' + head + (r.ntfy ? '، ووصلت فوراً.' : ' عبر GitHub. عم نشوف إذا وصلت عالقناة الفورية…');
+    setTimeout(loadHist, 1500); if (!r.ntfy) watchInstant(r.id, head);
+  } else { st.className = 'err'; st.textContent = 'مشكلة: ' + r.errors.join(' | ') + (r.queued ? '. حفظتها، ورح ترجع تنبعت لحالها أول ما يرجع الاتصال (خلّي الصفحة مفتوحة).' : ''); }
+}
+// بعد GitHub: منقرا القناة الفورية، وإذا وصلت الرسالة عليها منقول هيك. ما منقول «فوراً» إلا إذا شفناها.
+let watchNo = 0;
+async function watchInstant(id, head) {
+  const no = ++watchNo, t0 = Date.now(), st = $('status');
+  while (Date.now() - t0 < 75000) {
+    await sleep(4000); if (no !== watchNo) return;
+    let hit = false; try { hit = (await ntfyPoll(TOPIC, '10m')).some((m) => String(m.message).includes(id)); } catch {}
+    if (no !== watchNo) return;
+    if (hit) { st.textContent = '✓ ' + head + '، ووصلت عالقناة الفورية.'; loadHist(); return; }
+  }
+  st.textContent = '✓ ' + head + ' عبر GitHub. الكمبيوتر بيستلمها خلال دقيقتين، والأندرويد ربع ساعة أو أكتر.';
 }
 let trTimer = null, enEdited = false;
 function clearCompose() { $('text').value = ''; $('textEn').value = ''; enEdited = false; enFor = ''; }
@@ -417,7 +396,7 @@ $('purge').onclick = () => go('purge');
   if (!crypto.subtle || !window.indexedDB) { $('setup').hidden = false; $('setup').innerHTML = '<h2>هالمتصفح ما بيدعم التشفير</h2><p>افتح الرابط من Safari (iOS 17 وطالع).</p>'; return; }
   signKey = await kvGet('sign'); fbKey = await kvGet('fb');
   renderIcons(); showApp(); showInbox(ls.get('inbox', []));
-  pollUsers(); loadHist(); pollInbox(); watchShortcut();
+  pollUsers(); loadHist(); pollInbox(); localStorage.removeItem('sc'); localStorage.removeItem('scWait');
   setInterval(pollUsers, 60 * 1000); setInterval(pollInbox, 60 * 1000); setInterval(loadHist, 60 * 1000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { pollUsers(); loadHist(); pollInbox(); } });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
