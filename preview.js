@@ -35,6 +35,7 @@
   .pv .b-alert[dir=ltr]:not(.settled) .alert-body { transform: translateX(24px); }
   .pv .alert-text { white-space: nowrap; font-size: var(--alert-fs, 18px); font-weight: 700; display: inline-block; line-height: 1.3; }
   .pv .alert-sign { flex: none; font-size: calc(var(--alert-fs, 18px) * .7); opacity: .85; white-space: nowrap; }
+  .pv .alert-src { font-size: .65em; font-weight: 400; opacity: .85; margin-inline-start: 4px; }
   .pv .alert-x { position: absolute; inset-inline-end: 12px; top: 50%; transform: translateY(-50%); opacity: .7; font-size: 18px; }
   .pv .b-alert.intro .alert-tag { position: absolute; right: 50%; transform: translateX(50%); font-size: 22px; padding: 6px 22px; max-width: calc(100% - 40px); overflow: hidden; text-overflow: ellipsis; }
   .pv .b-alert.intro .alert-tag.long { font-size: 17px; padding: 5px 18px; }
@@ -55,6 +56,8 @@
   .pv .b-alert.condolence.intro, .pv .b-alert.congrats.intro { animation: pvIn 600ms ease; }
   @keyframes pvIn { from { opacity: 0; } to { opacity: 1; } }`;
 
+  // المصدر: النص بيوصل وبآخره «(المصدر)»؛ إذا في حقل source منشيله من النص ومنعرضه زغير حدّه
+  const cut = (t, src) => { const e = src ? ' (' + src + ')' : ''; return e && String(t).endsWith(e) ? t.slice(0, -e.length) : t; };
   function banner(m, en, fs) {
     const k = KIND[m.type] || KIND.urgent;
     const place = m.type === 'urgent' ? (en ? (m.countryEn || m.country || '') : (m.country || '')) : '';
@@ -67,8 +70,11 @@
     tag.textContent = k[en ? 1 : 0] + (place ? ' | ' + place : '');
     tag.classList.toggle('long', tag.textContent.length > 14);
     const body = document.createElement('div'); body.className = 'alert-body';
-    const t = document.createElement('span'); t.className = 'alert-text'; t.textContent = useEn ? m.textEn : m.text; t.dir = useEn ? 'ltr' : 'rtl';
+    const t = document.createElement('span'); t.className = 'alert-text'; t.textContent = cut(useEn ? m.textEn : m.text, useEn ? m.sourceEn : m.source); t.dir = useEn ? 'ltr' : 'rtl'; body.dir = t.dir; // اتجاه المحل متل اتجاه النص: عربي بلا ترجمة بيبلّش من اليمين حتى بالواجهة الإنكليزية
     const s = document.createElement('span'); s.className = 'alert-sign';
+    const src = useEn ? m.sourceEn : m.source;
+    // جوّا النص نفسه، منشان يبيّن كمان لمّا الخبر طويل وبيمشي
+    if (m.type === 'urgent' && src) { const c = document.createElement('span'); c.className = 'alert-src'; c.textContent = ' (' + src + ')'; t.append(c); }
     s.textContent = m.type === 'urgent' || m.noSign ? '' : '— ' + (en ? (m.fromEn || 'Ali Shoaib') : (m.from || 'علي شعيب'));
     const x = document.createElement('span'); x.className = 'alert-x'; x.textContent = '×';
     body.append(t, s); box.append(tag, body, x);
@@ -139,6 +145,7 @@
         // التنبيهات: الترجمة، طول النص، ومدة الظهور مقابل وقت القراءة
         const warn = (durs) => {
           const w = [], intro = urgent ? 2 : 0.6, secs = +m.secs || 10;
+          if (m.source) w.push(['info', 'المصدر يظهر بخط صغير في نسخ الويدجت التي تدعمه، وبالحجم العادي في النسخ الأقدم.']);
           if (!m.textEn) w.push(['info', 'لا توجد ترجمة إنكليزية، فسيرى مستخدمو الإنكليزية النص العربي.']);
           const longest = Math.max(durs['[data-ar]'] || 0, m.textEn ? (durs['[data-en]'] || 0) : 0);
           if (longest) {
