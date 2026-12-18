@@ -67,6 +67,7 @@ async function publish(msg) {
   const payload = JSON.stringify(msg);
   const sig = b64(await crypto.subtle.sign({ name: 'Ed25519' }, signKey, enc.encode(payload)));
   const env = JSON.stringify({ payload, sig });
+  if (ls.get('sc', false)) { startShortcut({ topic: TOPIC, env, id: msg.id, type: msg.type }); return { shortcut: true, errors: [] }; }
   const n = await ntfySend(env);
   if (n.ok) return { ntfy: true, github: false, errors: [] };
   const g = await githubPut(env, msg.type);
@@ -74,6 +75,50 @@ async function publish(msg) {
   if (!g.ok && !g.noRetry && msg.type !== 'clear') { queuePending(env, msg); result.queued = true; }
   return result;
 }
+// ---------- إرسال فوري من الآيفون عبر تطبيق «الاختصارات» ----------
+// ntfy.sh بيرفض الإرسال من صفحات الويب، فالصفحة بتوقّع الرسالة وبتسلّمها لاختصار «Widget Send»، وهو بيبعتها لـ https://ntfy.sh.
+// الاختصار ما بيعرف شي عن المحتوى: منعطيه {topic, message} جاهزين. وبعدها منقرا القناة لنتأكد إنها وصلت عنجد.
+const SC_NAME = 'Widget Send';
+const scUrl = (topic, message) => 'shortcuts://run-shortcut?name=' + encodeURIComponent(SC_NAME) + '&input=text&text=' + encodeURIComponent(JSON.stringify({ topic, message }));
+function openShortcut(p) { const a = document.createElement('a'); a.href = scUrl(p.topic, p.env); document.body.appendChild(a); a.click(); a.remove(); }
+function startShortcut(p) { ls.set('scWait', { ...p, at: Date.now() }); openShortcut(p); scTries = 0; watchShortcut(); }
+let scTries = 0, scBusy = false;
+const lockSend = (on) => { $('send').disabled = $('clear').disabled = $('purge').disabled = on; };
+function scEnd(p, cls, text) {
+  ls.set('scWait', null); lockSend(false);
+  const st = $(p.test ? 'scState' : 'status'); st.className = cls; st.textContent = text;
+}
+async function watchShortcut() {
+  const p = ls.get('scWait', null);
+  if (!p || scBusy || document.hidden) return;
+  scBusy = true; if (!p.test) lockSend(true);
+  const st = $(p.test ? 'scState' : 'status');
+  try {
+    st.className = ''; st.textContent = 'عم نتأكد إنها وصلت…';
+    for (; scTries < 8; scTries++) {
+      if (document.hidden) return; // منكمّل لمّا ترجع عالصفحة
+      let hit = false; try { hit = (await ntfyPoll(p.topic)).some((m) => String(m.message).includes(p.id)); } catch {}
+      if (hit) {
+        if (p.test) { ls.set('sc', true); refreshSettings(); return scEnd(p, 'ok', '✓ زبط! من هلق الإرسال فوري'); }
+        if (p.type !== 'clear' && p.type !== 'purge') clearCompose();
+        scEnd(p, 'ok', p.type === 'clear' ? '✓ انوقفت الرسالة عند الكل' : p.type === 'purge' ? '✓ انبعت طلب حذف الأرشيف' : '✓ انبعتت فوراً');
+        setTimeout(loadHist, 1500); return;
+      }
+      await sleep(1500);
+    }
+    st.className = 'err'; st.textContent = p.test ? 'ما وصلت التجربة. تأكد من اسم الاختصار والخطوات. ' : 'ما وصلت لهلق. ';
+    const btn = (t, f) => { const b = document.createElement('button'); b.className = 'mini'; b.style.margin = '6px 4px 0'; b.textContent = t; b.onclick = f; st.append(b); };
+    btn('جرّب كمان', () => { scTries = 0; openShortcut(p); watchShortcut(); });
+    if (!p.test) btn('ابعتها عبر GitHub', async () => {
+      st.className = ''; st.textContent = 'عم يبعت…';
+      const g = await githubPut(p.env, p.type);
+      if (g.ok && p.type !== 'clear' && p.type !== 'purge') clearCompose();
+      scEnd(p, g.ok ? 'ok' : 'err', g.ok ? '✓ انبعتت عبر GitHub: بتوصل للكمبيوتر خلال دقيقتين' : 'مشكلة: ' + g.err);
+    });
+    btn('إلغاء', () => scEnd(p, '', ''));
+  } finally { scBusy = false; }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { scTries = 0; watchShortcut(); } });
 function queuePending(env, msg) {
   const q = ls.get('pending', []).filter((p) => p.id !== msg.id);
   q.push({ id: msg.id, type: msg.type, env, at: Date.now() }); ls.set('pending', q);
@@ -272,6 +317,7 @@ function refreshSettings() {
   $('kSign').className = 'pill ' + (signKey ? 'yes' : 'no'); $('kSign').textContent = signKey ? '✓ مفتاح الإرسال' : '✗ مفتاح الإرسال';
   $('kFb').className = 'pill ' + (fbKey ? 'yes' : 'no'); $('kFb').textContent = fbKey ? '✓ مفتاح الوارد' : '✗ مفتاح الوارد';
   $('ghState').textContent = ls.get('ghTok', '') ? '✓ محفوظ' : 'ما في';
+  $('scOn').checked = !!ls.get('sc', false);
   $('ckState').textContent = ls.get('ckey', '') ? '✓ محفوظ' : 'ما في';
 }
 function showApp() {
@@ -292,6 +338,11 @@ $('keyFiles2').onchange = (e) => onKeyFiles(e.target, null);
 $('kDel').onclick = async () => { if (!confirm('أكيد بدك تمسح المفاتيح من هالتلفون؟')) return; await kvSet('sign', null); await kvSet('fb', null); signKey = fbKey = null; showApp(); };
 $('ghSave').onclick = () => { const v = $('ghTok').value.trim(); if (v) ls.set('ghTok', v); $('ghTok').value = ''; refreshSettings(); };
 $('ghDel').onclick = () => { ls.set('ghTok', ''); refreshSettings(); };
+$('scTest').onclick = () => { // تجربة على قناة عشوائية فاضية: ما بتوصل لحدا
+  const id = 'test' + newId(); startShortcut({ topic: 'lsw-test-' + crypto.randomUUID().replace(/-/g, '').slice(0, 20), env: id, id, test: true });
+};
+$('scOn').onchange = () => ls.set('sc', $('scOn').checked);
+$('scCopy').onclick = async () => { try { await navigator.clipboard.writeText(SC_NAME); $('scCopy').textContent = '✓ انتسخ'; } catch {} };
 $('ckSave').onclick = () => { const v = $('ckey').value.trim(); if (v) ls.set('ckey', v); $('ckey').value = ''; refreshSettings(); };
 $('ckDel').onclick = () => { ls.set('ckey', ''); refreshSettings(); };
 document.querySelectorAll('#tabs button').forEach((b) => b.onclick = () => setTab(b.dataset.t));
@@ -313,16 +364,18 @@ async function go(type) {
   $('send').disabled = $('clear').disabled = $('purge').disabled = true;
   $('status').className = ''; $('status').textContent = 'عم يبعت…';
   const r = await send(type);
+  if (r.shortcut) return; // watchShortcut بيكمّل: بيتأكد وبيفتح الأزرار
   $('send').disabled = $('clear').disabled = $('purge').disabled = false;
   const parts = [];
   if (r.ntfy) parts.push(type === 'clear' ? 'وقفت عند الكل' : type === 'purge' ? 'انحذف الأرشيف عند التطبيقات المفتوحة، والباقي أول ما يفتحوا' : 'وصلت فوراً للويدجتات المفتوحة');
   if (r.github) parts.push((type === 'purge' ? 'ntfy ما مشي، فبعتّها عبر GitHub: الأرشيف بينحذف عند الكل خلال دقائق' : type === 'clear' ? 'ntfy ما مشي، فبعتّها عبر GitHub: بتوقف عند الكل خلال دقيقتين' : 'ntfy ما مشي، فبعتّها عبر GitHub: بتطلع عند الكل خلال دقيقتين'));
   if (r.github) r.errors = [];
   $('status').textContent = '';
-  if (parts.length) { $('status').className = 'ok'; $('status').textContent = (type === 'clear' ? 'انوقفت الرسالة — ' : type === 'purge' ? 'انحذف الأرشيف — ' : '✓ ') + parts.join('، '); if (type !== 'clear' && type !== 'purge') { $('text').value = ''; $('textEn').value = ''; enEdited = false; enFor = ''; } setTimeout(loadHist, 1500); }
+  if (parts.length) { $('status').className = 'ok'; $('status').textContent = (type === 'clear' ? 'انوقفت الرسالة — ' : type === 'purge' ? 'انحذف الأرشيف — ' : '✓ ') + parts.join('، '); if (type !== 'clear' && type !== 'purge') clearCompose(); setTimeout(loadHist, 1500); }
   if (r.errors && r.errors.length) { $('status').className = parts.length ? 'ok' : 'err'; $('status').textContent += (parts.length ? ' — ' : '') + 'مشكلة: ' + r.errors.join(' | ') + (r.queued ? ' — حفظتها، ورح ترجع تنبعت لحالها أول ما يرجع الاتصال (خلّي الصفحة مفتوحة)' : ''); }
 }
 let trTimer = null, enEdited = false;
+function clearCompose() { $('text').value = ''; $('textEn').value = ''; enEdited = false; enFor = ''; }
 let enFor = ''; // النص العربي يلي ترجمته بالخانة هلّق؛ إذا غير النص الحالي، الترجمة ناقصة أو قديمة
 $('textEn').addEventListener('input', () => { enEdited = !!$('textEn').value.trim(); });
 $('text').addEventListener('input', () => {
@@ -364,7 +417,7 @@ $('purge').onclick = () => go('purge');
   if (!crypto.subtle || !window.indexedDB) { $('setup').hidden = false; $('setup').innerHTML = '<h2>هالمتصفح ما بيدعم التشفير</h2><p>افتح الرابط من Safari (iOS 17 وطالع).</p>'; return; }
   signKey = await kvGet('sign'); fbKey = await kvGet('fb');
   renderIcons(); showApp(); showInbox(ls.get('inbox', []));
-  pollUsers(); loadHist(); pollInbox();
+  pollUsers(); loadHist(); pollInbox(); watchShortcut();
   setInterval(pollUsers, 60 * 1000); setInterval(pollInbox, 60 * 1000); setInterval(loadHist, 60 * 1000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { pollUsers(); loadHist(); pollInbox(); } });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

@@ -144,6 +144,19 @@
       <div class="row"><label class="file-btn mini">بدّل ملفات المفاتيح<input type="file" id="keyFiles2" multiple /></label><button class="mini" id="kDel">امسح المفاتيح من التلفون</button></div>
     </div>
     <div class="card">
+      <h2>إرسال فوري (آيفون)</h2>
+      <p>بتعمل اختصار مرة وحدة، وبعدها الرسائل بتوصل فوراً بدل دقيقتين:</p>
+      <ol style="margin:0 0 10px;padding-inline-start:20px;font-size:13.5px;line-height:1.8">
+        <li>افتح تطبيق «الاختصارات» (Shortcuts) وكبوس +.</li>
+        <li>سمّي الاختصار بالزبط: <b dir="ltr">Widget Send</b> <button class="mini" id="scCopy">انسخ الاسم</button></li>
+        <li>زيد الإجراء <b dir="ltr">Get Contents of URL</b>، وحط الرابط: <b dir="ltr">https://ntfy.sh</b></li>
+        <li>افتح تفاصيله وغيّر هالتلاتة:<br><b dir="ltr" style="display:inline-block">Method: POST</b><br><b dir="ltr" style="display:inline-block">Request Body: File</b><br><b dir="ltr" style="display:inline-block">File: Shortcut Input</b></li>
+        <li>احفظ، ورجاع لهون وكبوس «جرّب». إذا سألك السماح لـ ntfy.sh، وافق.</li>
+      </ol>
+      <div class="row"><button class="mini" id="scTest">جرّب (ما بتوصل لحدا)</button><label class="muted"><input type="checkbox" id="scOn" /> مفعّل</label></div>
+      <div id="scState" style="margin-top:8px;font-size:13.5px"></div>
+    </div>
+    <div class="card">
       <h2>مفتاح GitHub (احتياط)</h2>
       <p>الرسائل بتنبعت فوراً عبر ntfy. إذا تعذّر (ntfy صار أحياناً يمنع الإرسال من صفحات الويب)، بتنبعت عبر GitHub والويدجتات بتشوفها خلال دقيقتين. اعمل رمز fine-grained بس لمستودع lebanese-shia-widget، بصلاحية Contents: Read and write. بينحفظ بس عهالتلفون.</p>
       <input type="password" id="ghTok" placeholder="github_pat_…" dir="ltr" autocomplete="off" />
