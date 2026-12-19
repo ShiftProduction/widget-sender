@@ -65,19 +65,23 @@ async function ntfySend(env) {
 }
 // سكريبت Google (google-relay.gs) بينقل الرسالة لـ ntfy خلال ثواني. الرابط بينحفظ عالتلفون بس
 const GS_OK = /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/;
-async function googleSend(body) {
+async function googleSend(body, ms = 60000) { // أوقات ntfy بيتأخّر بالرد على Google، فمنعطيه وقت بلا ما نوقّف الشاشة
   const url = ls.get('gsUrl', ''); if (!url) return { ok: false, err: '' };
   try {
-    const r = await fetch(url, { method: 'POST', body, signal: AbortSignal.timeout(15000) }); // text/plain: بلا preflight
+    const r = await fetch(url, { method: 'POST', body, signal: AbortSignal.timeout(ms) }); // text/plain: بلا preflight
     const j = await r.json(); return j.ok ? { ok: true } : { ok: false, err: 'Google: ' + (j.err || 'ما زبط') };
-  } catch (e) { return { ok: false, err: 'Google: ' + (e.name === 'SyntaxError' ? 'الرابط ما بيرد صح' : e.message) }; }
+  } catch (e) { return { ok: false, err: 'Google: ' + (e.name === 'SyntaxError' ? 'الرابط ما بيرد صح' : e.name === 'TimeoutError' || e.name === 'AbortError' ? 'تأخّر كتير' : e.message) }; }
 }
 async function publish(msg) {
   const payload = JSON.stringify(msg);
   const sig = b64(await crypto.subtle.sign({ name: 'Ed25519' }, signKey, enc.encode(payload)));
   const env = JSON.stringify({ payload, sig });
   // كلهم سوا: ntfy دغري (هلّق بيرفض صفحات الويب)، وسكريبت Google، و GitHub بالمفتاح. نفس الرقم (id)، فما بتطلع مرتين
-  const [n0, gs, g] = await Promise.all([ntfySend(env), googleSend(env), githubPut(env, msg.type)]), n = { ok: n0.ok || gs.ok };
+  // أول وحدة بتوصّل فوراً بتكفّي. إذا GitHub خلّص وبعده Google عم يتأخّر، منكمّل بعد ٦ ثواني بلا ما ننطره
+  const tn = ntfySend(env), tgs = googleSend(env), tg = githubPut(env, msg.type);
+  const win = (p, r, hold) => p.then(async (x) => { if (!x.ok) throw x; if (hold) await sleep(hold); return r; });
+  const first = await Promise.any([win(tn, 'n'), win(tgs, 'n'), win(tg, 'g', ls.get('gsUrl', '') ? 6000 : 0)]).catch(() => '');
+  const n = { ok: first === 'n' }, g = n.ok ? { ok: false } : await tg, gs = first ? { err: '' } : await tgs;
   const result = { id: msg.id, ntfy: n.ok, github: g.ok, errors: n.ok || g.ok ? [] : [gs.err, g.err].filter(Boolean), queued: false };
   if (n.ok) return result;
   if (!g.ok && (!g.noRetry || ls.get('gsUrl', '')) && msg.type !== 'clear') { queuePending(env, msg); result.queued = true; }
@@ -92,7 +96,7 @@ async function flushPending() {
   if (flushing) return; flushing = true;
   try {
     let q = ls.get('pending', []).filter((p) => Date.now() - p.at < 30 * 60e3);
-    for (const p of [...q]) { const [a, b] = await Promise.all([googleSend(p.env), githubPut(p.env, p.type || 'urgent')]); if (a.ok || b.ok) { q = q.filter((x) => x.id !== p.id); if ($('status')) { $('status').className = 'ok'; $('status').textContent = '✓ الرسالة يلي ما كانت وصلت انبعتت هلق'; } } else break; }
+    for (const p of [...q]) { const [a, b] = await Promise.all([googleSend(p.env, 15000), githubPut(p.env, p.type || 'urgent')]); if (a.ok || b.ok) { q = q.filter((x) => x.id !== p.id); if ($('status')) { $('status').className = 'ok'; $('status').textContent = '✓ الرسالة يلي ما كانت وصلت انبعتت هلق'; } } else break; }
     ls.set('pending', q);
   } finally { flushing = false; }
 }
@@ -319,7 +323,7 @@ async function checkGoogle() {
   say('', 'عم نجرّب على قناة فاضية…');
   const id = 'test' + newId(), topic = 'lsw-test-' + crypto.randomUUID().replace(/-/g, '').slice(0, 20), t0 = Date.now();
   const r = await googleSend(JSON.stringify({ test: topic, message: id }));
-  if (!r.ok) return say('err', 'ما زبطت (' + r.err + '). تأكد إنو Who has access: Anyone.');
+  if (!r.ok) return say('err', 'ما زبطت (' + r.err + '). ' + (r.err.includes('تأخّر') ? 'ntfy بطيء على Google هلّق، جرّب كمان بعد شوي. رسائلك بتوصل عبر GitHub.' : r.err.includes('ntfy') ? 'جرّب كمان بعد شوي.' : 'تأكد إنو Who has access: Anyone.'));
   const secs = Math.max(1, Math.round((Date.now() - t0) / 1000));
   for (let i = 0; i < 6; i++) {
     try { if ((await ntfyPoll(topic)).some((m) => m.message === id)) return say('ok', '✓ شغّال، وأخد ' + (secs === 1 ? 'ثانية.' : secs === 2 ? 'ثانيتين.' : AR(secs) + (secs > 10 ? ' ثانية.' : ' ثواني.'))); } catch {}
